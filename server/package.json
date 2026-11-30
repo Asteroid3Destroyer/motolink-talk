@@ -1,0 +1,17 @@
+{
+  "name": "motolink-talk-server",
+  "version": "1.0.0",
+  "description": "Lightweight WebRTC signaling and ICE config server for MotoLink Talk motorcycle touring intercom app",
+  "main": "src/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

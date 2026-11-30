@@ -1,0 +1,169 @@
+name: Build & Publish MotoLink Talk
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  server-test:
+    name: Test Signaling Server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: server/package-lock.json
+      - name: Install & Test Server
+        working-directory: server
+        run: |
+          npm ci
+          npm test
+
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          cache: true
+      - name: Flutter Test & Build APK
+        working-directory: mobile
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+          flutter build apk --release
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MotoLinkTalk-Android
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+
+  build-ios-unsigned-ipa:
+    name: Build Unsigned iOS IPA (for SideStore)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          cache: true
+      - name: Build Unsigned iOS App
+        working-directory: mobile
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -r -y MotoLinkTalk.ipa Payload
+      - name: Upload Unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: MotoLinkTalk-iOS
+          path: mobile/MotoLinkTalk.ipa
+
+  publish-release:
+    name: Publish GitHub Release & SideStore source.json
+    needs: [server-test, build-android, build-ios-unsigned-ipa]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Prepare Release Assets & SideStore source.json
+        id: prep
+        run: |
+          mkdir -p release_assets
+          cp dist/MotoLinkTalk-Android/app-release.apk release_assets/MotoLinkTalk.apk
+          cp dist/MotoLinkTalk-iOS/MotoLinkTalk.ipa release_assets/MotoLinkTalk.ipa
+
+          RAW_VER=$(grep '^version:' mobile/pubspec.yaml | awk '{print $2}')
+          APP_VER="${RAW_VER%%+*}"
+          BUILD_NUM="${RAW_VER#*+}"
+          TAG_NAME="v${APP_VER}-b${BUILD_NUM}-${GITHUB_RUN_NUMBER}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+          fi
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "app_ver=${APP_VER}" >> "$GITHUB_OUTPUT"
+
+          IPA_SIZE=$(wc -c < release_assets/MotoLinkTalk.ipa | tr -d ' ')
+          NOW_ISO=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          IPA_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG_NAME}/MotoLinkTalk.ipa"
+
+          export TAG_NAME APP_VER IPA_SIZE NOW_ISO IPA_URL
+          node -e '
+            const fs = require("fs");
+            const source = {
+              name: "MotoLink Talk",
+              identifier: "jp.motolink.source",
+              subtitle: "バイクツーリング向け 自動再接続インカム通話",
+              description: "圏外からの自動再接続・Bluetoothインカム・音声アナウンス対応のツーリンググループ通話アプリ。",
+              website: `https://github.com/${process.env.GITHUB_REPOSITORY}`,
+              tintColor: "#FF9800",
+              apps: [
+                {
+                  name: "MotoLink Talk",
+                  bundleIdentifier: "jp.motolink.motolinkTalk",
+                  developerName: "MotoLink Community",
+                  subtitle: "圏外自動復帰・インカム対応通話",
+                  localizedDescription: "山奥やトンネルで圏外になっても、スマホ操作なしで自動再接続するツーリング向けグループ通話アプリ。常時通話 / PTT切替、Bluetoothインカム、日本語TTS音声通知に対応。",
+                  tintColor: "#FF9800",
+                  category: "social",
+                  versions: [
+                    {
+                      version: process.env.APP_VER,
+                      date: process.env.NOW_ISO,
+                      size: Number(process.env.IPA_SIZE),
+                      downloadURL: process.env.IPA_URL,
+                      minOSVersion: "15.0",
+                      localizedDescription: `Build ${process.env.TAG_NAME}`
+                    }
+                  ],
+                  appPermissions: {
+                    entitlements: [],
+                    privacy: {
+                      NSMicrophoneUsageDescription: "ツーリング中のグループ通話および音声通信のためにマイクを使用します。",
+                      NSBluetoothAlwaysUsageDescription: "バイク用Bluetoothインカム（B+COM / SENA等）へ音声を出力・通話するために使用します。",
+                      NSLocalNetworkUsageDescription: "シグナリングサーバーへの接続に使用します。"
+                    }
+                  }
+                }
+              ],
+              news: []
+            };
+            fs.writeFileSync("release_assets/source.json", JSON.stringify(source, null, 2));
+          '
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.prep.outputs.tag_name }}
+          name: "MotoLink Talk ${{ steps.prep.outputs.tag_name }}"
+          body: |
+            ### ダウンロード / 導入方法
+            - **iPhone (SideStore)**: SideStore の Sources に以下のURLを追加してください（初回のみ）
+              `https://github.com/${{ github.repository }}/releases/latest/download/source.json`
+            - **Android**: 添付の `MotoLinkTalk.apk` をダウンロードしてインストールしてください。
+          files: |
+            release_assets/MotoLinkTalk.apk
+            release_assets/MotoLinkTalk.ipa
+            release_assets/source.json

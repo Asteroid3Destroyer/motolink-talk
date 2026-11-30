@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>MotoLink Talk - 緊急ブラウザ参加</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      background: #0d1117;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
+    }
+    .container {
+      max-width: 500px;
+      margin: 0 auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .panel {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 16px;
+      padding: 16px;
+    }
+    h1 { margin: 0; font-size: 1.35rem; }
+    .sub { margin: 4px 0 0; color: #9ea7b3; font-size: 0.85rem; }
+    label { display: block; margin: 12px 0 6px; color: #9ea7b3; font-size: 0.85rem; }
+    input {
+      width: 100%;
+      padding: 14px;
+      border-radius: 12px;
+      border: 1px solid #30363d;
+      background: #0d1117;
+      color: #e6edf3;
+      font-size: 1rem;
+    }
+    .cta {
+      width: 100%;
+      margin-top: 16px;
+      padding: 18px;
+      border: none;
+      border-radius: 16px;
+      background: #ff9800;
+      color: #000;
+      font-size: 1.15rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .banner {
+      padding: 14px 16px;
+      border-radius: 16px;
+      border: 2px solid #ff9800;
+      background: #2b1f0a;
+    }
+    .banner.ok { border-color: #00e676; background: #0e291c; }
+    .banner.off { border-color: #ff5252; background: #2d1215; }
+    .banner-title { font-size: 1.1rem; font-weight: 800; }
+    .banner-meta { margin-top: 4px; font-size: 0.85rem; color: #c9d1d9; }
+    .riders { display: flex; flex-direction: column; gap: 8px; }
+    .rider {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #161b22;
+      border: 1px solid #30363d;
+    }
+    .pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background: rgba(0, 230, 118, 0.16);
+      color: #00e676;
+    }
+    .pill.muted { background: rgba(158, 167, 179, 0.2); color: #9ea7b3; }
+    .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .mode {
+      padding: 14px;
+      border-radius: 12px;
+      border: 1px solid #30363d;
+      background: #161b22;
+      color: #e6edf3;
+      font-weight: 700;
+    }
+    .mode.active { border-color: #ff9800; color: #ff9800; }
+    .talk-btn {
+      width: 100%;
+      height: 150px;
+      border-radius: 22px;
+      border: 2px solid #00e676;
+      background: #00c853;
+      color: #000;
+      font-size: 1.25rem;
+      font-weight: 900;
+      user-select: none;
+      touch-action: manipulation;
+    }
+    .talk-btn.muted { background: #21262d; border-color: #ff9800; color: #e6edf3; }
+    .talk-btn.ptt { background: #ff9800; border-color: #ff9800; color: #000; }
+    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .act {
+      padding: 16px;
+      border-radius: 14px;
+      border: 1px solid #30363d;
+      background: #161b22;
+      color: #e6edf3;
+      font-weight: 700;
+    }
+    .act.end { background: #ff5252; border-color: #ff5252; color: #fff; }
+    .hidden { display: none; }
+    .hint { font-size: 0.8rem; color: #9ea7b3; line-height: 1.5; margin: 4px 0 0; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div id="setupView" class="panel">
+      <h1>MotoLink Talk (Web参加版)</h1>
+      <p class="sub">アプリ版の友達と同じルームコードでそのまま通話できます</p>
+      <label for="riderName">あなたの名前</label>
+      <input id="riderName" type="text" placeholder="例: タロウ">
+      <label for="roomCode">ルームコード / 合言葉</label>
+      <input id="roomCode" type="text" placeholder="例: HAKONE1">
+      <button id="joinBtn" class="cta">ツーリング通話に参加</button>
+      <p class="hint">
+        ※iPhone Safari で利用する場合は、画面ロックすると通話が止まるため画面を点けた状態でご利用ください（自動スリープ抑止を有効にします）。
+      </p>
+    </div>
+
+    <div id="callView" class="hidden">
+      <div id="statusBanner" class="banner">
+        <div id="statusTitle" class="banner-title">接続中...</div>
+        <div id="statusMeta" class="banner-meta">ROOM</div>
+      </div>
+
+      <div id="riderList" class="riders" style="margin-top: 12px;"></div>
+
+      <div class="modes" style="margin-top: 12px;">
+        <button id="modeAlwaysBtn" class="mode active">常時通話</button>
+        <button id="modePttBtn" class="mode">PTT (長押し)</button>
+      </div>
+
+      <button id="talkBtn" class="talk-btn" style="margin-top: 12px;">
+        マイク ON（タップでミュート）
+      </button>
+
+      <div class="actions" style="margin-top: 12px;">
+        <button id="ttsBtn" class="act">音声通知 ON</button>
+        <button id="leaveBtn" class="act end">通話終了</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="audioBin" class="hidden"></div>
+  <script src="/join.js"></script>
+</body>
+</html>

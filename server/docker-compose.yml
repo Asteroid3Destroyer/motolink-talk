@@ -1,0 +1,32 @@
+services:
+  signaling:
+    build: .
+    container_name: motolink-signaling
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      HEARTBEAT_INTERVAL_MS: "10000"
+      MAX_PEERS_PER_ROOM: "12"
+      STUN_URLS: "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302"
+      # モバイル回線(キャリアNAT)同士でP2Pが繋がりにくい場合はTURN設定を有効化してください:
+      # TURN_URLS: "turn:your-server-domain.com:3478?transport=udp,turn:your-server-domain.com:3478?transport=tcp"
+      # TURN_USERNAME: "motolink"
+      # TURN_CREDENTIAL: "change-this-secret"
+
+  # 必要に応じて有効化できるTURNリレーサーバー (coturn)
+  # coturn:
+  #   image: coturn/coturn:4.6.2-alpine
+  #   container_name: motolink-coturn
+  #   restart: unless-stopped
+  #   network_mode: host
+  #   command:
+  #     - -n
+  #     - --log-file=stdout
+  #     - --listening-port=3478
+  #     - --min-port=49160
+  #     - --max-port=49200
+  #     - --realm=motolink.local
+  #     - --user=motolink:change-this-secret
+  #     - --lt-cred-mech
