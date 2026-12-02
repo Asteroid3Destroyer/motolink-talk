@@ -48,7 +48,12 @@
     hasJoinedOnce: false,
     ws: null,
     pingTimer: null,
+    watchdogTimer: null,
+    joinAckTimer: null,
     reconnectTimer: null,
+    connectEpoch: 0,
+    isConnecting: false,
+    lastWsActivity: 0,
     localStream: null,
     wakeLock: null,
     iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }],
@@ -412,6 +417,8 @@
   async function handleWsMessage(msg) {
     switch (msg.type) {
       case 'joined': {
+        clearTimeout(state.joinAckTimer);
+        state.joinAckTimer = null;
         const wasReconnect = state.hasJoinedOnce;
         state.hasJoinedOnce = true;
         state.reconnectAttempts = 0;
@@ -475,6 +482,7 @@
       case 'answer': {
         const session = state.peers.get(msg.fromPeerId);
         if (!session) return;
+        session.ignoreOffer = false;
         await session.pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
         for (const c of session.pendingCandidates.splice(0)) {
           await session.pc.addIceCandidate(c).catch(() => {});
@@ -507,6 +515,24 @@
     }
   }
 
+  function closeSignalingSocket() {
+    clearInterval(state.pingTimer);
+    state.pingTimer = null;
+    clearInterval(state.watchdogTimer);
+    state.watchdogTimer = null;
+    clearTimeout(state.joinAckTimer);
+    state.joinAckTimer = null;
+    const prev = state.ws;
+    state.ws = null;
+    if (prev) {
+      prev.onopen = null;
+      prev.onmessage = null;
+      prev.onclose = null;
+      prev.onerror = null;
+      try { prev.close(); } catch (_) {}
+    }
+  }
+
   function scheduleReconnect(forcedDelayMs) {
     if (!state.active) return;
     clearTimeout(state.reconnectTimer);
@@ -526,59 +552,121 @@
       scheduleReconnect();
       return;
     }
-    await fetchIceConfig();
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${location.host}`);
-    state.ws = ws;
-    let wsQueue = Promise.resolve();
+    if (state.isConnecting) return;
+    state.isConnecting = true;
+    const epoch = ++state.connectEpoch;
+    closeSignalingSocket();
 
-    ws.onopen = () => {
-      clearInterval(state.pingTimer);
-      state.pingTimer = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'ping', ts: Date.now() }));
+    try {
+      await fetchIceConfig();
+      if (!state.active || !navigator.onLine || epoch !== state.connectEpoch) {
+        if (state.active && navigator.onLine && epoch === state.connectEpoch) {
+          scheduleReconnect();
         }
-      }, 5000);
-      ws.send(JSON.stringify({
-        type: 'join',
-        roomCode: state.roomCode,
-        peerId,
-        displayName: state.displayName,
-        isMuted: !isTransmitting(),
-        reconnect: state.hasJoinedOnce,
-      }));
-    };
+        return;
+      }
 
-    ws.onmessage = (ev) => {
-      try {
-        const parsed = JSON.parse(ev.data);
-        wsQueue = wsQueue.then(() => handleWsMessage(parsed)).catch(() => {});
-      } catch (_) {}
-    };
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${location.host}`);
+      state.ws = ws;
+      state.lastWsActivity = Date.now();
+      let wsQueue = Promise.resolve();
 
-    ws.onclose = () => {
-      clearInterval(state.pingTimer);
-      if (state.active) {
-        if (state.hasJoinedOnce) speak('通信が切れました。自動で再接続します', 'lost', 15000);
+      ws.onopen = () => {
+        if (epoch !== state.connectEpoch || state.ws !== ws) {
+          try { ws.close(); } catch (_) {}
+          return;
+        }
+        state.lastWsActivity = Date.now();
+        clearInterval(state.pingTimer);
+        state.pingTimer = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'ping', ts: Date.now() }));
+          }
+        }, 5000);
+        clearInterval(state.watchdogTimer);
+        state.watchdogTimer = setInterval(() => {
+          if (!state.active || state.ws !== ws) return;
+          if (Date.now() - state.lastWsActivity > 13000) {
+            closeSignalingSocket();
+            scheduleReconnect(0);
+          }
+        }, 3000);
+        clearTimeout(state.joinAckTimer);
+        state.joinAckTimer = setTimeout(() => {
+          if (state.active && state.ws === ws) {
+            closeSignalingSocket();
+            scheduleReconnect(0);
+          }
+        }, 5000);
+        ws.send(JSON.stringify({
+          type: 'join',
+          roomCode: state.roomCode,
+          peerId,
+          displayName: state.displayName,
+          isMuted: !isTransmitting(),
+          reconnect: state.hasJoinedOnce,
+        }));
+      };
+
+      ws.onmessage = (ev) => {
+        if (epoch !== state.connectEpoch || state.ws !== ws) return;
+        state.lastWsActivity = Date.now();
+        try {
+          const parsed = JSON.parse(ev.data);
+          wsQueue = wsQueue.then(() => handleWsMessage(parsed)).catch(() => {});
+        } catch (_) {}
+      };
+
+      ws.onclose = () => {
+        if (state.ws !== ws) return;
+        closeSignalingSocket();
+        if (state.active) {
+          if (state.hasJoinedOnce) speak('通信が切れました。自動で再接続します', 'lost', 15000);
+          scheduleReconnect();
+        }
+      };
+
+      ws.onerror = () => {
+        try { ws.close(); } catch (_) {}
+      };
+    } catch (_) {
+      if (state.active && epoch === state.connectEpoch) {
         scheduleReconnect();
       }
-    };
-
-    ws.onerror = () => {
-      try { ws.close(); } catch (_) {}
-    };
+    } finally {
+      state.isConnecting = false;
+    }
   }
 
   window.addEventListener('online', () => {
-    if (state.active && (!state.ws || state.ws.readyState !== WebSocket.OPEN)) {
-      state.reconnectAttempts = 0;
+    if (!state.active) return;
+    state.reconnectAttempts = 0;
+    if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
       scheduleReconnect(0);
+    } else {
+      // Force quick probe: if zombie socket fails to answer within 2.5s, reconnect immediately
+      const probedAt = Date.now();
+      try {
+        state.ws.send(JSON.stringify({ type: 'ping', ts: probedAt }));
+        setTimeout(() => {
+          if (state.active && navigator.onLine && state.lastWsActivity < probedAt) {
+            closeSignalingSocket();
+            scheduleReconnect(0);
+          }
+        }, 2500);
+      } catch (_) {
+        closeSignalingSocket();
+        scheduleReconnect(0);
+      }
     }
   });
 
   window.addEventListener('offline', () => {
     if (state.active) {
+      state.connectEpoch += 1;
       clearTimeout(state.reconnectTimer);
+      closeSignalingSocket();
       setStatus('off', '圏外待機中（自動復帰ON）');
       speak('圏外になりました。電波が戻り次第再接続します', 'offline', 15000);
     }
@@ -681,12 +769,13 @@
     if (!confirm('通話を終了しますか？')) return;
     qrModal.classList.add('hidden');
     state.active = false;
+    state.connectEpoch += 1;
+    state.isConnecting = false;
     clearTimeout(state.reconnectTimer);
-    clearInterval(state.pingTimer);
     if (state.ws && state.ws.readyState === WebSocket.OPEN) {
       state.ws.send(JSON.stringify({ type: 'leave' }));
-      state.ws.close();
     }
+    closeSignalingSocket();
     disposeAllPeers();
     if (state.localStream) {
       for (const t of state.localStream.getTracks()) t.stop();

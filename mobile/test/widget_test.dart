@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +9,7 @@ import 'package:motolink_talk/screens/call_screen.dart';
 import 'package:motolink_talk/services/intercom_audio_service.dart';
 import 'package:motolink_talk/services/reconnection_policy.dart';
 import 'package:motolink_talk/services/settings_storage.dart';
+import 'package:motolink_talk/services/signaling_client.dart';
 import 'package:motolink_talk/services/voice_announcer.dart';
 import 'package:motolink_talk/services/webrtc_call_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -229,6 +232,74 @@ void main() {
       await tester.pump();
       expect(find.text('100%'), findsOneWidget);
       expect(controller.getPeerVolume('peer-jiro'), equals(1.0));
+    });
+
+    test('SignalingClient recovers across 5 rapid drop/reconnect cycles and detects dead sockets',
+        () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      var respondToPing = true;
+      final activeSockets = <WebSocket>[];
+      server.transform(WebSocketTransformer()).listen((ws) {
+        activeSockets.add(ws);
+        ws.listen((raw) {
+          final msg = jsonDecode(raw as String) as Map<String, dynamic>;
+          if (msg['type'] == 'ping' && respondToPing) {
+            ws.add(jsonEncode({'type': 'pong', 'ts': msg['ts']}));
+          } else if (msg['type'] == 'join') {
+            ws.add(jsonEncode({
+              'type': 'joined',
+              'roomCode': msg['roomCode'],
+              'peers': <dynamic>[],
+            }));
+          }
+        });
+      });
+
+      final client = SignalingClient();
+      addTearDown(() => client.disconnect(notify: false));
+      var disconnectEvents = 0;
+      var joinedEvents = 0;
+      client.onDisconnected = (_) => disconnectEvents++;
+      client.onMessage = (msg) {
+        if (msg['type'] == 'joined') joinedEvents++;
+      };
+
+      final wsUri = Uri.parse('ws://127.0.0.1:${server.port}');
+
+      for (var i = 0; i < 5; i++) {
+        respondToPing = true;
+        await client.connect(wsUri);
+        expect(client.isConnected, isTrue);
+
+        client.send({'type': 'join', 'roomCode': 'FLAP', 'peerId': 'p1'});
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        expect(await client.verifyAlive(timeout: const Duration(seconds: 1)), isTrue);
+
+        // Simulate abrupt server-side/tunnel drop on odd cycles, zombie silence on even cycles
+        if (i.isEven) {
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+          respondToPing = false;
+          expect(
+            await client.verifyAlive(timeout: const Duration(milliseconds: 200)),
+            isFalse,
+          );
+          await client.disconnect(notify: false);
+        } else {
+          await activeSockets.last.close();
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          expect(client.isConnected, isFalse);
+        }
+      }
+
+      // Final clean reconnect after 5 consecutive flaps
+      respondToPing = true;
+      await client.connect(wsUri);
+      expect(client.isConnected, isTrue);
+      expect(await client.verifyAlive(timeout: const Duration(seconds: 1)), isTrue);
+      expect(disconnectEvents, greaterThanOrEqualTo(2));
+      expect(joinedEvents, greaterThanOrEqualTo(5));
     });
   });
 }

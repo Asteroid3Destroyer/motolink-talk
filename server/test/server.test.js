@@ -186,4 +186,79 @@ describe('MotoLink Talk Signaling Server', () => {
     riderA.close();
     riderBReconnected.close();
   });
+
+  it('survives 5 consecutive rapid network flaps and simultaneous double-peer reconnect without ghost peers', async () => {
+    const srv = createSignalingServer({ port: 0 });
+    servers.push(srv);
+    const port = await srv.start();
+    const wsUrl = `ws://127.0.0.1:${port}`;
+
+    let riderA = await connectClient(wsUrl);
+    let riderB = await connectClient(wsUrl);
+
+    riderA.send(JSON.stringify({ type: 'join', roomCode: 'FLAP1', peerId: 'peer-a', displayName: 'A' }));
+    assert.equal((await riderA.nextMessage()).type, 'joined');
+
+    riderB.send(JSON.stringify({ type: 'join', roomCode: 'FLAP1', peerId: 'peer-b', displayName: 'B' }));
+    assert.equal((await riderB.nextMessage()).type, 'joined');
+    assert.equal((await riderA.nextMessage()).type, 'peer-joined');
+
+    // 5 rapid consecutive drops + overlapping reconnects on Rider A
+    for (let i = 1; i <= 5; i++) {
+      const nextA = await connectClient(wsUrl);
+      nextA.send(JSON.stringify({
+        type: 'join',
+        roomCode: 'FLAP1',
+        peerId: 'peer-a',
+        displayName: 'A',
+        reconnect: true,
+      }));
+      const joinedMsg = await nextA.nextMessage();
+      assert.equal(joinedMsg.type, 'joined');
+      assert.equal(joinedMsg.peers.length, 1);
+
+      const bNotice = await riderB.nextMessage();
+      assert.equal(bNotice.type, 'peer-joined');
+      assert.equal(bNotice.reconnected, true);
+
+      // Forcefully terminate previous socket cleanly after replacement
+      riderA.terminate();
+      riderA = nextA;
+
+      assert.equal(srv.roomManager.getStats().peers, 2);
+
+      // Verify SDP relay works after each flap
+      riderA.send(JSON.stringify({ type: 'offer', targetPeerId: 'peer-b', sdp: `sdp-cycle-${i}`, sdpType: 'offer' }));
+      const relayed = await riderB.nextMessage();
+      assert.equal(relayed.type, 'offer');
+      assert.equal(relayed.sdp, `sdp-cycle-${i}`);
+    }
+
+    // Simultaneous double-peer exit from dead zone
+    const oldA = riderA;
+    const oldB = riderB;
+    const [newA, newB] = await Promise.all([connectClient(wsUrl), connectClient(wsUrl)]);
+    newA.send(JSON.stringify({ type: 'join', roomCode: 'FLAP1', peerId: 'peer-a', displayName: 'A', reconnect: true }));
+    newB.send(JSON.stringify({ type: 'join', roomCode: 'FLAP1', peerId: 'peer-b', displayName: 'B', reconnect: true }));
+
+    const msgA = await newA.nextMessage();
+    const msgB = await newB.nextMessage();
+    assert.equal(msgA.type, 'joined');
+    assert.equal(msgB.type, 'joined');
+
+    oldA.terminate();
+    oldB.terminate();
+
+    assert.equal(srv.roomManager.getStats().rooms, 1);
+    assert.equal(srv.roomManager.getStats().peers, 2);
+
+    newB.send(JSON.stringify({ type: 'answer', targetPeerId: 'peer-a', sdp: 'sdp-simul-ok', sdpType: 'answer' }));
+    let ans = await newA.nextMessage();
+    if (ans.type === 'peer-joined') ans = await newA.nextMessage();
+    assert.equal(ans.type, 'answer');
+    assert.equal(ans.sdp, 'sdp-simul-ok');
+
+    newA.close();
+    newB.close();
+  });
 });

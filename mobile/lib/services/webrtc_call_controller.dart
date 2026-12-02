@@ -60,6 +60,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
   bool _isConnectingAttempt = false;
   bool _pendingImmediateReconnect = false;
   bool _hasCompletedInitialJoin = false;
+  int _connectEpoch = 0;
   int _reconnectAttempt = 0;
   int _reconnectCount = 0;
   String? _lastError;
@@ -251,6 +252,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> leaveCall() async {
     _isCallActive = false;
+    _connectEpoch++;
     _pendingImmediateReconnect = false;
     _isSelfSpeaking = false;
     WidgetsBinding.instance.removeObserver(this);
@@ -369,6 +371,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> forceReconnectNow() async {
     if (!_isCallActive) return;
+    _connectEpoch++;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _joinAckTimer?.cancel();
@@ -449,9 +452,11 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     _isConnectingAttempt = true;
+    final epoch = ++_connectEpoch;
 
     try {
       final connectivity = await Connectivity().checkConnectivity();
+      if (!_isCallActive || epoch != _connectEpoch) return;
       final isOffline = connectivity.every((r) => r == ConnectivityResult.none);
       if (isOffline) {
         await _signaling.disconnect(notify: false);
@@ -468,11 +473,14 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
 
       await _fetchIceConfig();
-      if (!_isCallActive) return;
+      if (!_isCallActive || epoch != _connectEpoch) return;
 
       final wsUri = ServerUrlUtils.toWebSocketUri(_serverUrl);
       await _signaling.connect(wsUri);
-      if (!_isCallActive) return;
+      if (!_isCallActive || epoch != _connectEpoch) {
+        await _signaling.disconnect(notify: false);
+        return;
+      }
 
       _startJoinAckTimer();
       _signaling.send({
@@ -487,7 +495,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
       _joinAckTimer?.cancel();
       _joinAckTimer = null;
       _lastError = 'サーバー接続待機中...';
-      if (_isCallActive) {
+      if (_isCallActive && epoch == _connectEpoch) {
         _scheduleReconnect();
       }
     } finally {
@@ -554,6 +562,8 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
       if (!_isCallActive) return;
       final isOffline = results.every((r) => r == ConnectivityResult.none);
       if (isOffline) {
+        _connectEpoch++;
+        _pendingImmediateReconnect = false;
         _reconnectTimer?.cancel();
         _reconnectTimer = null;
         _joinAckTimer?.cancel();
@@ -744,16 +754,20 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
 
     if (wasReconnect) {
-      await _announcer.announce(
-        '回線が復帰し、通話に再接続しました',
-        categoryKey: 'reconnected',
-        cooldown: const Duration(seconds: 5),
+      unawaited(
+        _announcer.announce(
+          '回線が復帰し、通話に再接続しました',
+          categoryKey: 'reconnected',
+          cooldown: const Duration(seconds: 5),
+        ),
       );
     } else {
-      await _announcer.announce(
-        'ルーム $_roomCode に参加しました',
-        categoryKey: 'joined_initial',
-        cooldown: const Duration(seconds: 3),
+      unawaited(
+        _announcer.announce(
+          'ルーム $_roomCode に参加しました',
+          categoryKey: 'joined_initial',
+          cooldown: const Duration(seconds: 3),
+        ),
       );
     }
   }
@@ -781,16 +795,20 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
 
     if (reconnected) {
-      await _announcer.announce(
-        '${info.displayName}さんが再接続しました',
-        categoryKey: 'peer_rejoin_$remoteId',
-        cooldown: const Duration(seconds: 8),
+      unawaited(
+        _announcer.announce(
+          '${info.displayName}さんが再接続しました',
+          categoryKey: 'peer_rejoin_$remoteId',
+          cooldown: const Duration(seconds: 8),
+        ),
       );
     } else {
-      await _announcer.announce(
-        '${info.displayName}さんが参加しました',
-        categoryKey: 'peer_join_$remoteId',
-        cooldown: const Duration(seconds: 5),
+      unawaited(
+        _announcer.announce(
+          '${info.displayName}さんが参加しました',
+          categoryKey: 'peer_join_$remoteId',
+          cooldown: const Duration(seconds: 5),
+        ),
       );
     }
   }
@@ -809,10 +827,12 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     final text = reason == 'left'
         ? '$nameさんが通話を終了しました'
         : '$nameさんの接続が切れました';
-    await _announcer.announce(
-      text,
-      categoryKey: 'peer_left_$remoteId',
-      cooldown: const Duration(seconds: 8),
+    unawaited(
+      _announcer.announce(
+        text,
+        categoryKey: 'peer_left_$remoteId',
+        cooldown: const Duration(seconds: 8),
+      ),
     );
   }
 
@@ -990,7 +1010,16 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     try {
-      await pc.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
+      try {
+        await pc.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
+      } catch (_) {
+        if (session.polite) {
+          await pc.setLocalDescription(RTCSessionDescription('', 'rollback'));
+          await pc.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
+        } else {
+          rethrow;
+        }
+      }
       session.remoteDescriptionSet = true;
       await _flushPendingCandidates(session);
 
@@ -1017,6 +1046,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     if (session == null || pc == null) return;
 
     try {
+      session.ignoreOffer = false;
       session.isSettingRemoteAnswerPending = true;
       await pc.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
       session.remoteDescriptionSet = true;
