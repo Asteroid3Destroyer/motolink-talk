@@ -94,6 +94,7 @@ jobs:
           mkdir -p release_assets
           cp dist/MotoLinkTalk-Android/app-release.apk release_assets/MotoLinkTalk.apk
           cp dist/MotoLinkTalk-iOS/MotoLinkTalk.ipa release_assets/MotoLinkTalk.ipa
+          cp mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png release_assets/icon.png
 
           RAW_VER=$(grep '^version:' mobile/pubspec.yaml | awk '{print $2}')
           APP_VER="${RAW_VER%%+*}"
@@ -108,8 +109,9 @@ jobs:
           IPA_SIZE=$(wc -c < release_assets/MotoLinkTalk.ipa | tr -d ' ')
           NOW_ISO=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           IPA_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG_NAME}/MotoLinkTalk.ipa"
+          ICON_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG_NAME}/icon.png"
 
-          export TAG_NAME APP_VER IPA_SIZE NOW_ISO IPA_URL
+          export TAG_NAME APP_VER BUILD_NUM IPA_SIZE NOW_ISO IPA_URL ICON_URL
           node -e '
             const fs = require("fs");
             const source = {
@@ -117,8 +119,10 @@ jobs:
               identifier: "jp.motolink.source",
               subtitle: "バイクツーリング向け 自動再接続インカム通話",
               description: "圏外からの自動再接続・Bluetoothインカム・音声アナウンス対応のツーリンググループ通話アプリ。",
+              iconURL: process.env.ICON_URL,
+              headerURL: process.env.ICON_URL,
               website: `https://github.com/${process.env.GITHUB_REPOSITORY}`,
-              tintColor: "#FF9800",
+              tintColor: "FF9800",
               apps: [
                 {
                   name: "MotoLink Talk",
@@ -126,12 +130,22 @@ jobs:
                   developerName: "MotoLink Community",
                   subtitle: "圏外自動復帰・インカム対応通話",
                   localizedDescription: "山奥やトンネルで圏外になっても、スマホ操作なしで自動再接続するツーリング向けグループ通話アプリ。常時通話 / PTT切替、Bluetoothインカム、日本語TTS音声通知に対応。",
-                  tintColor: "#FF9800",
+                  iconURL: process.env.ICON_URL,
+                  tintColor: "FF9800",
                   category: "social",
+                  version: process.env.APP_VER,
+                  versionDate: process.env.NOW_ISO,
+                  versionDescription: `Build ${process.env.TAG_NAME}`,
+                  downloadURL: process.env.IPA_URL,
+                  size: Number(process.env.IPA_SIZE),
+                  screenshotURLs: [],
+                  screenshots: [],
                   versions: [
                     {
                       version: process.env.APP_VER,
+                      buildVersion: process.env.BUILD_NUM,
                       date: process.env.NOW_ISO,
+                      versionDate: process.env.NOW_ISO,
                       size: Number(process.env.IPA_SIZE),
                       downloadURL: process.env.IPA_URL,
                       minOSVersion: "15.0",
@@ -166,4 +180,5 @@ jobs:
           files: |
             release_assets/MotoLinkTalk.apk
             release_assets/MotoLinkTalk.ipa
+            release_assets/icon.png
             release_assets/source.json
