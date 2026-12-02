@@ -286,16 +286,42 @@
     } catch (_) {}
   }
 
+  function setSessionAudioActive(session, active) {
+    if (!session || !session.audioEl) return;
+    const stream = session.audioEl.srcObject;
+    if (stream && typeof stream.getAudioTracks === 'function') {
+      for (const t of stream.getAudioTracks()) {
+        t.enabled = active;
+      }
+    }
+    if (!active) {
+      session.audioEl.muted = true;
+      session.audioEl.volume = 0;
+    } else {
+      const vol = getPeerVolume(session.peerId);
+      session.audioEl.volume = vol;
+      session.audioEl.muted = vol === 0;
+    }
+  }
+
   function disposePeer(remoteId) {
     const p = state.peers.get(remoteId);
     if (!p) return;
     state.peers.delete(remoteId);
     clearTimeout(p.iceTimer);
-    try { p.pc?.close(); } catch (_) {}
     if (p.audioEl) {
+      setSessionAudioActive(p, false);
+      try { p.audioEl.pause(); } catch (_) {}
+      const stream = p.audioEl.srcObject;
+      if (stream && typeof stream.getTracks === 'function') {
+        for (const t of stream.getTracks()) {
+          try { t.stop(); } catch (_) {}
+        }
+      }
       p.audioEl.srcObject = null;
       p.audioEl.remove();
     }
+    try { p.pc?.close(); } catch (_) {}
   }
 
   function disposeAllPeers() {
@@ -341,7 +367,6 @@
     };
 
     pc.ontrack = (e) => {
-      const vol = getPeerVolume(info.peerId);
       if (!session.audioEl) {
         const audio = document.createElement('audio');
         audio.autoplay = true;
@@ -349,9 +374,9 @@
         audioBin.appendChild(audio);
         session.audioEl = audio;
       }
-      session.audioEl.muted = vol === 0;
-      session.audioEl.volume = vol;
       session.audioEl.srcObject = e.streams[0] || new MediaStream([e.track]);
+      const connected = pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed';
+      setSessionAudioActive(session, connected);
       session.audioEl.play().catch(() => {
         const unlock = () => {
           session.audioEl?.play().catch(() => {});
@@ -368,13 +393,16 @@
       const st = pc.iceConnectionState;
       if (st === 'connected' || st === 'completed') {
         session.iceLabel = '通話中';
-      } else if (st === 'disconnected' || st === 'failed') {
-        session.iceLabel = '再接続中';
-        if (state.active && state.ws && state.ws.readyState === WebSocket.OPEN) {
+        setSessionAudioActive(session, true);
+      } else if (st === 'disconnected' || st === 'failed' || st === 'closed') {
+        session.iceLabel = st === 'closed' ? '切断' : '再接続中';
+        setSessionAudioActive(session, false);
+        if (st !== 'closed' && state.active && state.ws && state.ws.readyState === WebSocket.OPEN) {
           session.iceTimer = setTimeout(() => sendOffer(session, true), 2000);
         }
       } else {
         session.iceLabel = '接続中...';
+        setSessionAudioActive(session, false);
       }
       renderPeers();
     };
@@ -667,6 +695,11 @@
       state.connectEpoch += 1;
       clearTimeout(state.reconnectTimer);
       closeSignalingSocket();
+      for (const p of state.peers.values()) {
+        p.iceLabel = '再接続中';
+        setSessionAudioActive(p, false);
+      }
+      renderPeers();
       setStatus('off', '圏外待機中（自動復帰ON）');
       speak('圏外になりました。電波が戻り次第再接続します', 'offline', 15000);
     }

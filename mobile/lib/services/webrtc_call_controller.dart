@@ -163,7 +163,8 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _applyPeerVolume(_PeerSession session) async {
-    final vol = session.info.volume.clamp(0.0, 2.0);
+    final active = session.info.isConnected && _phase != ConnectionPhase.offlineWaiting;
+    final vol = active ? session.info.volume.clamp(0.0, 2.0) : 0.0;
     final tracks = <MediaStreamTrack>{};
     if (session.remoteStream != null) {
       tracks.addAll(session.remoteStream!.getAudioTracks());
@@ -181,6 +182,9 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
       } catch (_) {}
     }
     for (final track in tracks) {
+      try {
+        track.enabled = active;
+      } catch (_) {}
       try {
         await Helper.setVolume(vol, track);
       } catch (_) {}
@@ -570,6 +574,13 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
         _joinAckTimer = null;
         unawaited(_signaling.disconnect(notify: false));
         _phase = ConnectionPhase.offlineWaiting;
+        for (final session in _peers.values) {
+          session.info = session.info.copyWith(
+            isConnected: false,
+            connectionLabel: '再接続中',
+          );
+          unawaited(_applyPeerVolume(session));
+        }
         _lastError = '圏外です。電波が戻り次第、自動で再接続します。';
         notifyListeners();
         _audioService.updateCallStatus('圏外待機中（自動再接続します）');
@@ -878,12 +889,6 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
       if (event.streams.isNotEmpty) {
         session.remoteStream = event.streams.first;
       }
-      for (final track in event.streams.expand((s) => s.getAudioTracks())) {
-        track.enabled = true;
-      }
-      if (event.track.kind == 'audio') {
-        event.track.enabled = true;
-      }
       unawaited(_applyPeerVolume(session));
     };
 
@@ -904,6 +909,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
             isConnected: false,
             connectionLabel: '接続中...',
           );
+          unawaited(_applyPeerVolume(session));
           break;
         case RTCIceConnectionState.RTCIceConnectionStateDisconnected:
         case RTCIceConnectionState.RTCIceConnectionStateFailed:
@@ -911,6 +917,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
             isConnected: false,
             connectionLabel: '再接続中',
           );
+          unawaited(_applyPeerVolume(session));
           if (_isCallActive && _signaling.isConnected) {
             session.iceRecoveryTimer = Timer(const Duration(seconds: 2), () {
               _attemptIceRestart(session);
@@ -923,6 +930,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
             isConnected: false,
             connectionLabel: '切断',
           );
+          unawaited(_applyPeerVolume(session));
           break;
       }
       notifyListeners();
@@ -1166,6 +1174,13 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     final session = _peers.remove(peerId);
     if (session == null) return;
     session.iceRecoveryTimer?.cancel();
+    session.info = session.info.copyWith(isConnected: false);
+    await _applyPeerVolume(session);
+    for (final track in session.remoteStream?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
+      try {
+        await track.stop();
+      } catch (_) {}
+    }
     try {
       await session.remoteStream?.dispose();
     } catch (_) {}
