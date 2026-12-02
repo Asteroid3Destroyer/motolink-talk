@@ -267,11 +267,21 @@
         const audio = document.createElement('audio');
         audio.autoplay = true;
         audio.playsInline = true;
+        audio.muted = false;
+        audio.volume = 1.0;
         audioBin.appendChild(audio);
         session.audioEl = audio;
       }
       session.audioEl.srcObject = e.streams[0] || new MediaStream([e.track]);
-      session.audioEl.play().catch(() => {});
+      session.audioEl.play().catch(() => {
+        const unlock = () => {
+          session.audioEl?.play().catch(() => {});
+          document.removeEventListener('pointerdown', unlock);
+          document.removeEventListener('click', unlock);
+        };
+        document.addEventListener('pointerdown', unlock, { once: true });
+        document.addEventListener('click', unlock, { once: true });
+      });
     };
 
     pc.oniceconnectionstatechange = () => {
@@ -376,7 +386,7 @@
         if (session.ignoreOffer) return;
         await session.pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
         for (const c of session.pendingCandidates.splice(0)) {
-          await session.pc.addCandidate(c).catch(() => {});
+          await session.pc.addIceCandidate(c).catch(() => {});
         }
         const ans = await session.pc.createAnswer();
         await setLocalDescriptionSafely(session.pc, ans);
@@ -393,7 +403,7 @@
         if (!session) return;
         await session.pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
         for (const c of session.pendingCandidates.splice(0)) {
-          await session.pc.addCandidate(c).catch(() => {});
+          await session.pc.addIceCandidate(c).catch(() => {});
         }
         break;
       }
@@ -408,7 +418,7 @@
         if (!session.pc.remoteDescription) {
           session.pendingCandidates.push(cand);
         } else {
-          await session.pc.addCandidate(cand).catch(() => {});
+          await session.pc.addIceCandidate(cand).catch(() => {});
         }
         break;
       }

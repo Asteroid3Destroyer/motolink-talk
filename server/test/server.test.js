@@ -83,6 +83,8 @@ describe('MotoLink Talk Signaling Server', () => {
     assert.equal(joinJsRes.status, 200);
     const joinJs = await joinJsRes.text();
     assert.match(joinJs, /RTCPeerConnection/);
+    assert.match(joinJs, /addIceCandidate\(/);
+    assert.doesNotMatch(joinJs, /\.addCandidate\(/);
   });
 
   it('joins room, relays offer/answer/ice, and handles seamless dead-zone reconnect without ghost duplicates', async () => {
