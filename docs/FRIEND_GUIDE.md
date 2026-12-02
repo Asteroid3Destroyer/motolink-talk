@@ -126,8 +126,9 @@ App Store 以外のアプリは **7日ごとに「延長（更新）」** が必
 
 Android はパソコン不要でとても簡単です。
 
-1. スマホのブラウザで下のページを開き、一番新しいバージョンの **`MotoLinkTalk.apk`** をタップしてダウンロードします：  
-   👉 **[最新ダウンロードページ (GitHub Releases)](https://github.com/Asteroid3Destroyer/motolink-talk/releases/latest)**
+1. 下のリンクをスマホ（Chrome 等）でタップすると、最新版の **`MotoLinkTalk.apk`** がそのままダウンロードされます：  
+   👉 **[MotoLinkTalk.apk を直接ダウンロード（最新版）](https://github.com/Asteroid3Destroyer/motolink-talk/releases/latest/download/MotoLinkTalk.apk)**  
+   （※うまく開けない場合は [リリース一覧ページ](https://github.com/Asteroid3Destroyer/motolink-talk/releases/latest) の下部「Assets」から `MotoLinkTalk.apk` を選んでください）
 2. ダウンロードしたファイルを開き、「この提供元からのアプリを許可」を ON にして **インストール** します。
 3. **【超重要】走りながら声が途切れないための設定（1回だけ）**：  
    スマホの **「設定」→「アプリ」→「MotoLink Talk」→「バッテリー」** を開いて **「制限なし」** を選びます。  
