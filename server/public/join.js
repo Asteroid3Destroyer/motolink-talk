@@ -12,8 +12,13 @@
   const modeAlwaysBtn = $('modeAlwaysBtn');
   const modePttBtn = $('modePttBtn');
   const talkBtn = $('talkBtn');
+  const qrInviteBtn = $('qrInviteBtn');
   const ttsBtn = $('ttsBtn');
   const leaveBtn = $('leaveBtn');
+  const qrModal = $('qrModal');
+  const qrImage = $('qrImage');
+  const qrRoomLabel = $('qrRoomLabel');
+  const qrCloseBtn = $('qrCloseBtn');
   const audioBin = $('audioBin');
 
   const peerId = (() => {
@@ -67,6 +72,7 @@
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'ja-JP';
       u.rate = 1.05;
+      u.volume = 0.5;
       window.speechSynthesis.speak(u);
     } catch (_) {}
   }
@@ -583,6 +589,21 @@
   talkBtn.addEventListener('pointercancel', releasePtt);
   talkBtn.addEventListener('pointerleave', releasePtt);
 
+  qrInviteBtn.addEventListener('click', () => {
+    const inviteUrl = `${location.origin}/join?room=${encodeURIComponent(state.roomCode)}`;
+    qrImage.src = `/qr.svg?data=${encodeURIComponent(inviteUrl)}`;
+    qrRoomLabel.textContent = `ROOM: ${state.roomCode}`;
+    qrModal.classList.remove('hidden');
+  });
+
+  qrCloseBtn.addEventListener('click', () => {
+    qrModal.classList.add('hidden');
+  });
+
+  qrModal.addEventListener('click', (e) => {
+    if (e.target === qrModal) qrModal.classList.add('hidden');
+  });
+
   ttsBtn.addEventListener('click', () => {
     state.ttsEnabled = !state.ttsEnabled;
     renderControls();
@@ -590,6 +611,7 @@
 
   leaveBtn.addEventListener('click', () => {
     if (!confirm('通話を終了しますか？')) return;
+    qrModal.classList.add('hidden');
     state.active = false;
     clearTimeout(state.reconnectTimer);
     clearInterval(state.pingTimer);

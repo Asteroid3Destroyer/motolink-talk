@@ -10,6 +10,8 @@
 	<string>MotoLink Talk</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>ツーリング中のグループ通話および音声通信のためにマイクを使用します。</string>
+	<key>NSCameraUsageDescription</key>
+	<string>ツーリング通話ルームの招待QRコードを読み取るためにカメラを使用します。</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>バイク用Bluetoothインカム（B+COM / SENA等）へ音声を出力・通話するために使用します。</string>
 	<key>NSLocalNetworkUsageDescription</key>

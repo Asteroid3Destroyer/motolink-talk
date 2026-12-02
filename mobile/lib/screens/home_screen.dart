@@ -6,7 +6,9 @@ import '../models/call_models.dart';
 import '../services/reconnection_policy.dart';
 import '../services/settings_storage.dart';
 import '../services/webrtc_call_controller.dart';
+import '../widgets/qr_invite_sheet.dart';
 import 'call_screen.dart';
+import 'qr_scan_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final SettingsStorage storage;
@@ -128,6 +130,37 @@ class _HomeScreenState extends State<HomeScreen> {
         'MotoLink Talk ツーリング通話\nルームコード: $code\nサーバー: ${_serverCtrl.text.trim()}';
     await Clipboard.setData(ClipboardData(text: invite));
     _showSnack('招待情報（ルームコード: $code）をコピーしました');
+  }
+
+  Future<void> _showInviteQr() async {
+    final code = RoomCodeUtils.normalize(_roomCtrl.text);
+    if (code.length < 2) {
+      _showSnack('先に2文字以上のルームコードを入力または作成してください');
+      return;
+    }
+    await showInviteQrDialog(
+      context,
+      roomCode: code,
+      serverUrl: _serverCtrl.text.trim(),
+    );
+  }
+
+  Future<void> _scanQrAndJoin() async {
+    final result = await Navigator.of(context).push<InviteQrData>(
+      MaterialPageRoute<InviteQrData>(
+        builder: (_) => const QrScanScreen(),
+      ),
+    );
+    if (result == null || !mounted) return;
+
+    setState(() {
+      _roomCtrl.text = result.roomCode;
+      if (result.serverUrl != null && result.serverUrl!.isNotEmpty) {
+        _serverCtrl.text = result.serverUrl!;
+      }
+    });
+    _showSnack('QRを読み取りました（ルーム: ${result.roomCode}）');
+    await _joinCall();
   }
 
   Future<void> _joinCall({bool isAutoResume = false}) async {
@@ -280,14 +313,30 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  SizedBox(
-                    height: 46,
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _copyInvite,
-                      icon: const Icon(Icons.copy_rounded, size: 18),
-                      label: const Text('友達に送る招待文をコピー'),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SizedBox(
+                          height: 46,
+                          child: OutlinedButton.icon(
+                            onPressed: _showInviteQr,
+                            icon: const Icon(Icons.qr_code_2_rounded, size: 19),
+                            label: const Text('招待QRを表示'),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: SizedBox(
+                          height: 46,
+                          child: OutlinedButton.icon(
+                            onPressed: _copyInvite,
+                            icon: const Icon(Icons.copy_rounded, size: 18),
+                            label: const Text('招待文コピー'),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -381,7 +430,29 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ],
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
+
+              // QR Scan Join CTA
+              SizedBox(
+                height: 56,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFFF9800),
+                    side: const BorderSide(color: Color(0xFFFF9800), width: 1.5),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  onPressed: _isJoining ? null : _scanQrAndJoin,
+                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 24),
+                  label: const Text('QRを読み取って参加'),
+                ),
+              ),
+              const SizedBox(height: 12),
 
               // Giant Join CTA
               SizedBox(

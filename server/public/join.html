@@ -103,18 +103,47 @@
     }
     .talk-btn.muted { background: #21262d; border-color: #ff9800; color: #e6edf3; }
     .talk-btn.ptt { background: #ff9800; border-color: #ff9800; color: #000; }
-    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
     .act {
-      padding: 16px;
+      padding: 15px 8px;
       border-radius: 14px;
       border: 1px solid #30363d;
       background: #161b22;
       color: #e6edf3;
       font-weight: 700;
+      cursor: pointer;
     }
+    .act.qr { border-color: #ff9800; color: #ff9800; }
     .act.end { background: #ff5252; border-color: #ff5252; color: #fff; }
-    .hidden { display: none; }
+    .hidden { display: none !important; }
     .hint { font-size: 0.8rem; color: #9ea7b3; line-height: 1.5; margin: 4px 0 0; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.78);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 50;
+    }
+    .modal-card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 20px;
+      padding: 20px;
+      width: 100%;
+      max-width: 340px;
+      text-align: center;
+    }
+    .qr-box {
+      background: #fff;
+      border-radius: 14px;
+      padding: 12px;
+      display: inline-block;
+      margin: 12px 0;
+    }
+    .qr-box img { display: block; width: 210px; height: 210px; }
   </style>
 </head>
 <body>
@@ -150,9 +179,22 @@
       </button>
 
       <div class="actions" style="margin-top: 12px;">
+        <button id="qrInviteBtn" class="act qr">招待QR</button>
         <button id="ttsBtn" class="act">音声通知 ON</button>
         <button id="leaveBtn" class="act end">通話終了</button>
       </div>
+    </div>
+  </div>
+
+  <div id="qrModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2 style="margin:0;font-size:1.1rem;">QRコードで招待</h2>
+      <p class="sub" style="margin-top:6px;">連絡先の交換は不要です。カメラやアプリで読み取って参加できます。</p>
+      <div class="qr-box">
+        <img id="qrImage" alt="招待QRコード">
+      </div>
+      <div id="qrRoomLabel" style="font-weight:800;color:#ff9800;margin-bottom:12px;"></div>
+      <button id="qrCloseBtn" class="cta" style="margin-top:0;padding:12px;font-size:1rem;">閉じる</button>
     </div>
   </div>
 

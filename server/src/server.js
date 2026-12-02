@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import QRCode from 'qrcode';
 import { WebSocketServer } from 'ws';
 import { RoomManager } from './roomManager.js';
 
@@ -45,7 +46,7 @@ export function createSignalingServer({
   const roomManager = new RoomManager({ maxPeersPerRoom });
   const startedAt = Date.now();
 
-  const httpServer = http.createServer((req, res) => {
+  const httpServer = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -56,7 +57,8 @@ export function createSignalingServer({
       return;
     }
 
-    const urlPath = (req.url || '/').split('?')[0];
+    const parsedUrl = new URL(req.url || '/', 'http://localhost');
+    const urlPath = parsedUrl.pathname;
 
     if (urlPath === '/health') {
       const stats = roomManager.getStats();
@@ -75,6 +77,31 @@ export function createSignalingServer({
     if (urlPath === '/ice-config') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ iceServers: buildIceServers(env) }));
+      return;
+    }
+
+    if (urlPath === '/qr.svg') {
+      const data = (parsedUrl.searchParams.get('data') || '').trim();
+      if (!data || data.length > 512) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Invalid or missing data query parameter' }));
+        return;
+      }
+      try {
+        const svg = await QRCode.toString(data, {
+          type: 'svg',
+          margin: 2,
+          width: 260,
+        });
+        res.writeHead(200, {
+          'Content-Type': 'image/svg+xml; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+        });
+        res.end(svg);
+      } catch (_) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Failed to generate QR code' }));
+      }
       return;
     }
 

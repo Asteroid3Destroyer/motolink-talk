@@ -55,11 +55,47 @@ void main() {
       expect(tuned, contains('usedtx=1'));
       expect(tuned, contains('maxaveragebitrate=32000'));
     });
+
+    test('InviteQrUtils builds and parses join URLs and plain room codes', () {
+      final url = InviteQrUtils.buildInvitePayload(
+        roomCode: ' hakone1 ',
+        serverUrl: 'wss://motolink.onrender.com',
+      );
+      expect(url, equals('https://motolink.onrender.com/join?room=HAKONE1'));
+
+      final parsedUrl = InviteQrUtils.parseInvitePayload(url);
+      expect(parsedUrl, isNotNull);
+      expect(parsedUrl!.roomCode, equals('HAKONE1'));
+      expect(parsedUrl.serverUrl, equals('https://motolink.onrender.com'));
+
+      final parsedCustom = InviteQrUtils.parseInvitePayload(
+        'motolink://join?room=mt-99&server=https://custom.example.com',
+      );
+      expect(parsedCustom, isNotNull);
+      expect(parsedCustom!.roomCode, equals('MT-99'));
+      expect(parsedCustom.serverUrl, equals('https://custom.example.com'));
+
+      final parsedPlain = InviteQrUtils.parseInvitePayload('RIDE77');
+      expect(parsedPlain, isNotNull);
+      expect(parsedPlain!.roomCode, equals('RIDE77'));
+      expect(parsedPlain.serverUrl, isNull);
+
+      expect(InviteQrUtils.parseInvitePayload('https://google.com'), isNull);
+      expect(InviteQrUtils.parseInvitePayload('invalid spaces!'), isNull);
+    });
+
+    test('VoiceAnnouncer uses steady moderated defaultVolume', () {
+      expect(VoiceAnnouncer.defaultVolume, inInclusiveRange(0.3, 0.6));
+    });
   });
 
   group('MotoLink UI Widget Tests', () {
-    testWidgets('HomeScreen renders setup fields and start CTA', (tester) async {
-      SharedPreferences.setMockInitialValues({});
+    testWidgets('HomeScreen renders setup fields, QR actions, and start CTA',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'motolink_room_code': 'MT55',
+        'motolink_auto_rejoin': false,
+      });
       final storage = SettingsStorage();
       final announcer = VoiceAnnouncer()..enabled = false;
       final controller = WebRtcCallController(
@@ -77,9 +113,19 @@ void main() {
       expect(find.text('MotoLink Talk'), findsOneWidget);
       expect(find.text('ツーリング通話を開始'), findsOneWidget);
       expect(find.text('生成'), findsOneWidget);
+      expect(find.text('招待QRを表示'), findsOneWidget);
+      expect(find.text('QRを読み取って参加'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('招待QRを表示'));
+      await tester.tap(find.text('招待QRを表示'));
+      await tester.pumpAndSettle();
+      expect(find.text('QRコードで招待'), findsOneWidget);
+      expect(find.text('ROOM: MT55'), findsOneWidget);
+      await tester.tap(find.text('閉じる'));
+      await tester.pumpAndSettle();
     });
 
-    testWidgets('CallScreen toggles between Always-On and PTT controls',
+    testWidgets('CallScreen toggles between Always-On and PTT and opens QR dialog',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
       final storage = SettingsStorage();
@@ -101,6 +147,7 @@ void main() {
       expect(find.text('マイク ON（タップでミュート）'), findsOneWidget);
       expect(find.text('発言中...'), findsNothing);
       expect(find.text('マイクON'), findsOneWidget);
+      expect(find.text('QR招待'), findsOneWidget);
 
       await controller.toggleMute();
       await tester.pump();

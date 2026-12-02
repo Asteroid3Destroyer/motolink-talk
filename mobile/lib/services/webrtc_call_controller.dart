@@ -171,6 +171,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     await _storage.setActiveCallSession(true);
     WidgetsBinding.instance.addObserver(this);
 
+    await _announcer.init();
     await _audioService.startCallService(
       roomCode: _roomCode,
       statusText: 'ルーム $_roomCode に接続中...',

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../models/call_models.dart';
 import '../services/webrtc_call_controller.dart';
+import '../widgets/qr_invite_sheet.dart';
 
 class CallScreen extends StatelessWidget {
   final WebRtcCallController controller;
@@ -117,10 +118,54 @@ class CallScreen extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  showInviteQrDialog(
+                                    context,
+                                    roomCode: controller.roomCode,
+                                    serverUrl: controller.serverUrl,
+                                  );
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFF9800).withValues(alpha: 0.18),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: const Color(0xFFFF9800).withValues(alpha: 0.7),
+                                    ),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.qr_code_2_rounded,
+                                        size: 16,
+                                        color: Color(0xFFFF9800),
+                                      ),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        'QR招待',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12.5,
+                                          color: Color(0xFFFF9800),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
-                                  vertical: 5,
+                                  vertical: 6,
                                 ),
                                 decoration: BoxDecoration(
                                   color: Colors.black38,

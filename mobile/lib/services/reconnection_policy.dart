@@ -117,3 +117,91 @@ class OpusSdpOptimizer {
     return out.join('\r\n');
   }
 }
+
+class InviteQrData {
+  final String roomCode;
+  final String? serverUrl;
+
+  const InviteQrData({
+    required this.roomCode,
+    this.serverUrl,
+  });
+}
+
+class InviteQrUtils {
+  /// Builds an invite URL suitable for encoding in a QR code.
+  /// - When a server URL is configured, returns `https://<host>/join?room=<CODE>`
+  ///   so friends without the app can join from Safari/Chrome AND app users get
+  ///   both the server URL and room code automatically.
+  /// - Falls back to `motolink://join?room=<CODE>` when serverUrl is blank.
+  static String buildInvitePayload({
+    required String roomCode,
+    required String serverUrl,
+  }) {
+    final normalized = RoomCodeUtils.normalize(roomCode);
+    final trimmedServer = serverUrl.trim();
+    if (trimmedServer.isEmpty) {
+      return Uri(
+        scheme: 'motolink',
+        host: 'join',
+        queryParameters: {'room': normalized},
+      ).toString();
+    }
+    final base = ServerUrlUtils.toHttpBaseUri(trimmedServer);
+    return base.replace(
+      path: '/join',
+      queryParameters: {'room': normalized},
+    ).toString();
+  }
+
+  /// Parses a scanned QR string into [InviteQrData], or returns `null` if invalid.
+  static InviteQrData? parseInvitePayload(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null && uri.hasScheme) {
+      final scheme = uri.scheme.toLowerCase();
+      if (scheme == 'http' ||
+          scheme == 'https' ||
+          scheme == 'ws' ||
+          scheme == 'wss' ||
+          scheme == 'motolink') {
+        String? rawRoom = uri.queryParameters['room'] ??
+            uri.queryParameters['code'] ??
+            uri.queryParameters['roomCode'];
+        if ((rawRoom == null || rawRoom.isEmpty) &&
+            uri.pathSegments.length >= 2 &&
+            uri.pathSegments.first.toLowerCase() == 'join') {
+          rawRoom = uri.pathSegments[1];
+        }
+        final roomCode = RoomCodeUtils.normalize(rawRoom ?? '');
+        if (roomCode.length < 2) return null;
+
+        String? serverUrl;
+        if (scheme == 'motolink') {
+          final paramServer = uri.queryParameters['server']?.trim();
+          if (paramServer != null && paramServer.isNotEmpty) {
+            serverUrl = paramServer;
+          }
+        } else if (uri.host.isNotEmpty) {
+          final httpScheme =
+              (scheme == 'https' || scheme == 'wss') ? 'https' : 'http';
+          final baseUri = Uri(
+            scheme: httpScheme,
+            host: uri.host,
+            port: uri.hasPort ? uri.port : null,
+          );
+          serverUrl = baseUri.toString();
+        }
+        return InviteQrData(roomCode: roomCode, serverUrl: serverUrl);
+      }
+      return null;
+    }
+
+    if (RegExp(r'^[A-Za-z0-9_-]{2,24}$').hasMatch(trimmed)) {
+      return InviteQrData(roomCode: RoomCodeUtils.normalize(trimmed));
+    }
+    return null;
+  }
+}

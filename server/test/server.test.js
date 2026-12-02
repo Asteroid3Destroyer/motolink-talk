@@ -85,6 +85,15 @@ describe('MotoLink Talk Signaling Server', () => {
     assert.match(joinJs, /RTCPeerConnection/);
     assert.match(joinJs, /addIceCandidate\(/);
     assert.doesNotMatch(joinJs, /\.addCandidate\(/);
+
+    const qrRes = await fetch(`http://127.0.0.1:${port}/qr.svg?data=${encodeURIComponent('https://example.com/join?room=HAKONE1')}`);
+    assert.equal(qrRes.status, 200);
+    assert.match(qrRes.headers.get('content-type') || '', /image\/svg\+xml/);
+    const qrSvg = await qrRes.text();
+    assert.match(qrSvg, /<svg/);
+
+    const qrBadRes = await fetch(`http://127.0.0.1:${port}/qr.svg`);
+    assert.equal(qrBadRes.status, 400);
   });
 
   it('joins room, relays offer/answer/ice, and handles seamless dead-zone reconnect without ghost duplicates', async () => {
