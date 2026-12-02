@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 class VoiceAnnouncer {
@@ -10,6 +12,21 @@ class VoiceAnnouncer {
     if (_initialized) return;
     _initialized = true;
     try {
+      if (!kIsWeb && Platform.isIOS) {
+        // Keep shared AVAudioSession active and in playAndRecord/voiceChat so
+        // TTS announcements never deactivate WebRTC's mic/audio on iOS.
+        await _tts.setSharedInstance(true);
+        await _tts.autoStopSharedSession(false);
+        await _tts.setIosAudioCategory(
+          IosTextToSpeechAudioCategory.playAndRecord,
+          [
+            IosTextToSpeechAudioCategoryOptions.allowBluetooth,
+            IosTextToSpeechAudioCategoryOptions.allowBluetoothA2DP,
+            IosTextToSpeechAudioCategoryOptions.mixWithOthers,
+          ],
+          IosTextToSpeechAudioMode.voiceChat,
+        );
+      }
       await _tts.setLanguage('ja-JP');
       await _tts.setSpeechRate(0.52);
       await _tts.setVolume(1.0);

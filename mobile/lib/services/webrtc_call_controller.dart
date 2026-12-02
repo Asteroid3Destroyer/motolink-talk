@@ -63,6 +63,7 @@ class WebRtcCallController extends ChangeNotifier {
   String _displayName = '';
   String _roomCode = '';
   String _serverUrl = '';
+  Future<void> _signalingQueue = Future.value();
 
   List<Map<String, dynamic>> _iceServers = const [
     {
@@ -153,6 +154,7 @@ class WebRtcCallController extends ChangeNotifier {
 
     await _ensureLocalAudioStream();
     _applyMicTrackState();
+    await _audioService.setAudioRoute(useSpeaker: _useSpeaker);
 
     _startConnectivityWatcher();
     _startStatsAndBluetoothPolling();
@@ -427,7 +429,13 @@ class WebRtcCallController extends ChangeNotifier {
     });
   }
 
-  Future<void> _handleSignalingMessage(Map<String, dynamic> msg) async {
+  void _handleSignalingMessage(Map<String, dynamic> msg) {
+    _signalingQueue = _signalingQueue
+        .then((_) => _processSignalingMessage(msg))
+        .catchError((_) {});
+  }
+
+  Future<void> _processSignalingMessage(Map<String, dynamic> msg) async {
     final type = msg['type'] as String?;
     if (type == null) return;
 
@@ -666,9 +674,7 @@ class WebRtcCallController extends ChangeNotifier {
     };
 
     pc.onRenegotiationNeeded = () {
-      if (!session.polite && shouldOfferIfImpolite) {
-        _sendOffer(session);
-      }
+      // Initial offer is sent explicitly below after tracks are attached.
     };
 
     if (!polite && shouldOfferIfImpolite) {
@@ -687,6 +693,19 @@ class WebRtcCallController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<void> _setLocalDescriptionSafely(
+    RTCPeerConnection pc,
+    RTCSessionDescription raw,
+  ) async {
+    final tunedSdp = OpusSdpOptimizer.optimizeAudioSdp(raw.sdp ?? '');
+    final tuned = RTCSessionDescription(tunedSdp, raw.type);
+    try {
+      await pc.setLocalDescription(tuned);
+    } catch (_) {
+      await pc.setLocalDescription(raw);
+    }
+  }
+
   Future<void> _sendOffer(_PeerSession session, {bool iceRestart = false}) async {
     final pc = session.pc;
     if (pc == null || session.makingOffer) return;
@@ -697,15 +716,14 @@ class WebRtcCallController extends ChangeNotifier {
         'offerToReceiveVideo': false,
         if (iceRestart) 'iceRestart': true,
       });
-      final tunedSdp = OpusSdpOptimizer.optimizeAudioSdp(offer.sdp ?? '');
-      final tunedOffer = RTCSessionDescription(tunedSdp, offer.type);
-      await pc.setLocalDescription(tunedOffer);
+      await _setLocalDescriptionSafely(pc, offer);
+      final localDesc = await pc.getLocalDescription() ?? offer;
 
       _signaling.send({
         'type': 'offer',
         'targetPeerId': session.peerId,
-        'sdp': tunedOffer.sdp,
-        'sdpType': tunedOffer.type,
+        'sdp': localDesc.sdp,
+        'sdpType': localDesc.type,
       });
     } catch (_) {
       // Ignore transient signaling race; Perfect Negotiation handles retries
@@ -742,15 +760,14 @@ class WebRtcCallController extends ChangeNotifier {
       await _flushPendingCandidates(session);
 
       final answer = await pc.createAnswer({'offerToReceiveAudio': true});
-      final tunedSdp = OpusSdpOptimizer.optimizeAudioSdp(answer.sdp ?? '');
-      final tunedAnswer = RTCSessionDescription(tunedSdp, answer.type);
-      await pc.setLocalDescription(tunedAnswer);
+      await _setLocalDescriptionSafely(pc, answer);
+      final localDesc = await pc.getLocalDescription() ?? answer;
 
       _signaling.send({
         'type': 'answer',
         'targetPeerId': fromPeerId,
-        'sdp': tunedAnswer.sdp,
-        'sdpType': tunedAnswer.type,
+        'sdp': localDesc.sdp,
+        'sdpType': localDesc.type,
       });
     } catch (_) {}
   }

@@ -252,7 +252,7 @@
     }
 
     pc.onicecandidate = (e) => {
-      if (!e.candidate || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+      if (!e.candidate || !e.candidate.candidate || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
       state.ws.send(JSON.stringify({
         type: 'ice-candidate',
         targetPeerId: info.peerId,
@@ -290,16 +290,19 @@
       renderPeers();
     };
 
-    pc.onnegotiationneeded = () => {
-      if (!session.polite && shouldOffer) {
-        sendOffer(session, false);
-      }
-    };
-
     if (!polite && shouldOffer) {
       await sendOffer(session, false);
     }
     return session;
+  }
+
+  async function setLocalDescriptionSafely(pc, rawDesc) {
+    const tuned = { type: rawDesc.type, sdp: optimizeOpusSdp(rawDesc.sdp || '') };
+    try {
+      await pc.setLocalDescription(tuned);
+    } catch (_) {
+      await pc.setLocalDescription(rawDesc);
+    }
   }
 
   async function sendOffer(session, iceRestart) {
@@ -307,8 +310,7 @@
     try {
       session.makingOffer = true;
       const offer = await session.pc.createOffer({ iceRestart });
-      offer.sdp = optimizeOpusSdp(offer.sdp || '');
-      await session.pc.setLocalDescription(offer);
+      await setLocalDescriptionSafely(session.pc, offer);
       if (state.ws && state.ws.readyState === WebSocket.OPEN) {
         state.ws.send(JSON.stringify({
           type: 'offer',
@@ -377,8 +379,7 @@
           await session.pc.addCandidate(c).catch(() => {});
         }
         const ans = await session.pc.createAnswer();
-        ans.sdp = optimizeOpusSdp(ans.sdp || '');
-        await session.pc.setLocalDescription(ans);
+        await setLocalDescriptionSafely(session.pc, ans);
         state.ws?.send(JSON.stringify({
           type: 'answer',
           targetPeerId: msg.fromPeerId,
@@ -445,6 +446,7 @@
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${proto}//${location.host}`);
     state.ws = ws;
+    let wsQueue = Promise.resolve();
 
     ws.onopen = () => {
       clearInterval(state.pingTimer);
@@ -465,7 +467,8 @@
 
     ws.onmessage = (ev) => {
       try {
-        handleWsMessage(JSON.parse(ev.data));
+        const parsed = JSON.parse(ev.data);
+        wsQueue = wsQueue.then(() => handleWsMessage(parsed)).catch(() => {});
       } catch (_) {}
     };
 
