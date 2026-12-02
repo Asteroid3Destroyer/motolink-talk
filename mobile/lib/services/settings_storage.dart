@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../models/call_models.dart';
@@ -12,6 +13,7 @@ class SettingsStorage {
   static const _keyTalkMode = 'motolink_talk_mode';
   static const _keyUseSpeaker = 'motolink_use_speaker';
   static const _keyActiveSession = 'motolink_active_session';
+  static const _keyPeerVolumes = 'motolink_peer_volumes';
 
   Future<String> getOrCreatePeerId() async {
     final prefs = await SharedPreferences.getInstance();
@@ -60,5 +62,30 @@ class SettingsStorage {
   Future<bool> hasActiveCallSession() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_keyActiveSession) ?? false;
+  }
+
+  Future<Map<String, double>> loadPeerVolumes() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyPeerVolumes);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        final out = <String, double>{};
+        for (final entry in decoded.entries) {
+          final val = entry.value;
+          if (val is num) {
+            out[entry.key] = val.toDouble().clamp(0.0, 2.0);
+          }
+        }
+        return out;
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  Future<void> savePeerVolumes(Map<String, double> volumes) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyPeerVolumes, jsonEncode(volumes));
   }
 }

@@ -39,6 +39,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
   final ReconnectionPolicy _reconnectionPolicy = const ReconnectionPolicy();
 
   final Map<String, _PeerSession> _peers = {};
+  final Map<String, double> _peerVolumes = {};
   MediaStream? _localStream;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   Timer? _reconnectTimer;
@@ -131,6 +132,60 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     return list;
   }
 
+  @visibleForTesting
+  void upsertPeerForTest(RiderPeer info) {
+    final vol = _peerVolumes[info.peerId] ?? info.volume;
+    _peers[info.peerId] = _PeerSession(
+      peerId: info.peerId,
+      info: info.copyWith(volume: vol),
+      polite: false,
+    );
+    notifyListeners();
+  }
+
+  double getPeerVolume(String remotePeerId) => _peerVolumes[remotePeerId] ?? 1.0;
+
+  Future<void> setPeerVolume(String remotePeerId, double volume) async {
+    final clamped = volume.clamp(0.0, 2.0);
+    _peerVolumes[remotePeerId] = clamped;
+    final session = _peers[remotePeerId];
+    if (session != null) {
+      session.info = session.info.copyWith(volume: clamped);
+      notifyListeners();
+      await _applyPeerVolume(session);
+    } else {
+      notifyListeners();
+    }
+    try {
+      await _storage.savePeerVolumes(_peerVolumes);
+    } catch (_) {}
+  }
+
+  Future<void> _applyPeerVolume(_PeerSession session) async {
+    final vol = session.info.volume.clamp(0.0, 2.0);
+    final tracks = <MediaStreamTrack>{};
+    if (session.remoteStream != null) {
+      tracks.addAll(session.remoteStream!.getAudioTracks());
+    }
+    final pc = session.pc;
+    if (pc != null) {
+      try {
+        final receivers = await pc.getReceivers();
+        for (final r in receivers) {
+          final t = r.track;
+          if (t != null && t.kind == 'audio') {
+            tracks.add(t);
+          }
+        }
+      } catch (_) {}
+    }
+    for (final track in tracks) {
+      try {
+        await Helper.setVolume(vol, track);
+      } catch (_) {}
+    }
+  }
+
   Future<bool> startCall({
     required String displayName,
     required String roomCode,
@@ -148,6 +203,9 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     _peerId = await _storage.getOrCreatePeerId();
+    _peerVolumes
+      ..clear()
+      ..addAll(await _storage.loadPeerVolumes());
     _displayName = displayName.trim().isEmpty ? 'Rider' : displayName.trim();
     _roomCode = RoomCodeUtils.normalize(roomCode);
     _serverUrl = serverUrl.trim();
@@ -763,9 +821,10 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     required bool shouldOfferIfImpolite,
   }) async {
     final polite = _peerId.compareTo(info.peerId) < 0;
+    final initialVol = _peerVolumes[info.peerId] ?? info.volume;
     final session = _PeerSession(
       peerId: info.peerId,
-      info: info,
+      info: info.copyWith(volume: initialVol),
       polite: polite,
     );
     _peers[info.peerId] = session;
@@ -805,6 +864,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
       if (event.track.kind == 'audio') {
         event.track.enabled = true;
       }
+      unawaited(_applyPeerVolume(session));
     };
 
     pc.onIceConnectionState = (state) {
@@ -816,6 +876,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
             isConnected: true,
             connectionLabel: '通話中',
           );
+          unawaited(_applyPeerVolume(session));
           break;
         case RTCIceConnectionState.RTCIceConnectionStateChecking:
         case RTCIceConnectionState.RTCIceConnectionStateNew:

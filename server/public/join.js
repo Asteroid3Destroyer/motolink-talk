@@ -53,8 +53,33 @@
     wakeLock: null,
     iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }],
     peers: new Map(),
+    peerVolumes: (() => {
+      try {
+        return JSON.parse(localStorage.getItem('motolink_web_peer_volumes') || '{}') || {};
+      } catch (_) {
+        return {};
+      }
+    })(),
     lastSpoken: new Map(),
   };
+
+  function getPeerVolume(id) {
+    const v = Number(state.peerVolumes[id]);
+    return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1.0;
+  }
+
+  function setPeerVolume(id, vol) {
+    const clamped = Math.min(1, Math.max(0, Number(vol)));
+    state.peerVolumes[id] = clamped;
+    try {
+      localStorage.setItem('motolink_web_peer_volumes', JSON.stringify(state.peerVolumes));
+    } catch (_) {}
+    const session = state.peers.get(id);
+    if (session?.audioEl) {
+      session.audioEl.volume = clamped;
+      session.audioEl.muted = clamped === 0;
+    }
+  }
 
   function isTransmitting() {
     return state.talkMode === 'always' ? !state.muted : state.pttPressed;
@@ -159,12 +184,19 @@
   }
 
   function renderPeers() {
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.dataset && activeEl.dataset.volPeer && riderList.contains(activeEl)) {
+      return;
+    }
+
     const items = [];
     const selfTx = isTransmitting();
     items.push(`
       <div class="rider">
-        <div><strong>${escapeHtml(state.displayName)}（自分）</strong></div>
-        <span class="pill ${selfTx ? '' : 'muted'}">${selfTx ? 'マイクON' : 'ミュート'}</span>
+        <div class="rider-top">
+          <div><strong>${escapeHtml(state.displayName)}（自分）</strong></div>
+          <span class="pill ${selfTx ? '' : 'muted'}">${selfTx ? 'マイクON' : 'ミュート'}</span>
+        </div>
       </div>
     `);
 
@@ -176,13 +208,22 @@
       `);
     } else {
       for (const p of state.peers.values()) {
+        const vol = getPeerVolume(p.peerId);
+        const pct = Math.round(vol * 100);
         items.push(`
           <div class="rider">
-            <div>
-              <strong>${escapeHtml(p.displayName)}</strong>
-              <div style="font-size:0.78rem;color:#9ea7b3">${escapeHtml(p.iceLabel)}</div>
+            <div class="rider-top">
+              <div>
+                <strong>${escapeHtml(p.displayName)}</strong>
+                <div style="font-size:0.78rem;color:#9ea7b3">${escapeHtml(p.iceLabel)}</div>
+              </div>
+              <span class="pill ${p.isMuted ? 'muted' : ''}">${p.isMuted ? 'ミュート' : '通話可'}</span>
             </div>
-            <span class="pill ${p.isMuted ? 'muted' : ''}">${p.isMuted ? 'ミュート' : '通話可'}</span>
+            <div class="rider-vol">
+              <button type="button" class="vol-btn" data-vol-toggle="${escapeHtml(p.peerId)}" title="消音切替">${pct === 0 ? '🔇' : '🔊'}</button>
+              <input type="range" min="0" max="100" step="5" value="${pct}" data-vol-peer="${escapeHtml(p.peerId)}">
+              <span class="vol-pct" data-vol-label="${escapeHtml(p.peerId)}">${pct === 0 ? '消音' : `${pct}%`}</span>
+            </div>
           </div>
         `);
       }
@@ -195,6 +236,32 @@
         : '圏外待機中（自動復帰ON）'
     );
   }
+
+  riderList.addEventListener('input', (e) => {
+    const peerAttr = e.target?.dataset?.volPeer;
+    if (!peerAttr) return;
+    const pct = Number(e.target.value);
+    setPeerVolume(peerAttr, pct / 100);
+    const lbl = riderList.querySelector(`[data-vol-label="${CSS.escape(peerAttr)}"]`);
+    if (lbl) lbl.textContent = pct === 0 ? '消音' : `${pct}%`;
+    const btn = riderList.querySelector(`[data-vol-toggle="${CSS.escape(peerAttr)}"]`);
+    if (btn) btn.textContent = pct === 0 ? '🔇' : '🔊';
+  });
+
+  riderList.addEventListener('change', (e) => {
+    if (e.target?.dataset?.volPeer) {
+      e.target.blur();
+      renderPeers();
+    }
+  });
+
+  riderList.addEventListener('click', (e) => {
+    const toggleId = e.target?.dataset?.volToggle;
+    if (!toggleId) return;
+    const cur = getPeerVolume(toggleId);
+    setPeerVolume(toggleId, cur === 0 ? 1.0 : 0.0);
+    renderPeers();
+  });
 
   function escapeHtml(str) {
     return String(str).replace(/[&<>"']/g, (c) => ({
@@ -269,15 +336,16 @@
     };
 
     pc.ontrack = (e) => {
+      const vol = getPeerVolume(info.peerId);
       if (!session.audioEl) {
         const audio = document.createElement('audio');
         audio.autoplay = true;
         audio.playsInline = true;
-        audio.muted = false;
-        audio.volume = 1.0;
         audioBin.appendChild(audio);
         session.audioEl = audio;
       }
+      session.audioEl.muted = vol === 0;
+      session.audioEl.volume = vol;
       session.audioEl.srcObject = e.streams[0] || new MediaStream([e.track]);
       session.audioEl.play().catch(() => {
         const unlock = () => {

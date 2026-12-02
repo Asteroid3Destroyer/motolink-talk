@@ -19,6 +19,7 @@ class RiderPeer {
   final bool isConnected;
   final bool isSpeaking;
   final int joinedAt;
+  final double volume;
 
   const RiderPeer({
     required this.peerId,
@@ -28,6 +29,7 @@ class RiderPeer {
     this.isConnected = false,
     this.isSpeaking = false,
     this.joinedAt = 0,
+    this.volume = 1.0,
   });
 
   RiderPeer copyWith({
@@ -37,6 +39,7 @@ class RiderPeer {
     bool? isConnected,
     bool? isSpeaking,
     int? joinedAt,
+    double? volume,
   }) {
     return RiderPeer(
       peerId: peerId,
@@ -46,6 +49,7 @@ class RiderPeer {
       isConnected: isConnected ?? this.isConnected,
       isSpeaking: isSpeaking ?? this.isSpeaking,
       joinedAt: joinedAt ?? this.joinedAt,
+      volume: volume ?? this.volume,
     );
   }
 }

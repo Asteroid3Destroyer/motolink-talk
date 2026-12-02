@@ -161,5 +161,74 @@ void main() {
       await tester.pump();
       expect(find.text('送信中！離すとミュート'), findsOneWidget);
     });
+
+    test('SettingsStorage persists and clamps per-rider volumes', () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = SettingsStorage();
+      await storage.savePeerVolumes({
+        'rider-a': 1.6,
+        'rider-b': 0.0,
+        'rider-c': 5.0,
+      });
+      final loaded = await storage.loadPeerVolumes();
+      expect(loaded['rider-a'], equals(1.6));
+      expect(loaded['rider-b'], equals(0.0));
+      expect(loaded['rider-c'], equals(2.0));
+    });
+
+    testWidgets('CallScreen displays per-rider volume mixer and updates volume',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = SettingsStorage();
+      final announcer = VoiceAnnouncer()..enabled = false;
+      final controller = WebRtcCallController(
+        storage: storage,
+        audioService: IntercomAudioService(),
+        announcer: announcer,
+      );
+      addTearDown(controller.dispose);
+
+      controller.upsertPeerForTest(
+        const RiderPeer(
+          peerId: 'peer-jiro',
+          displayName: 'ジロウ',
+          isConnected: true,
+          connectionLabel: '通話中',
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(useMaterial3: true),
+          home: CallScreen(controller: controller),
+        ),
+      );
+
+      expect(find.text('ジロウ'), findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
+      expect(find.byType(Slider), findsOneWidget);
+
+      await tester.runAsync(() => controller.setPeerVolume('peer-jiro', 1.5));
+      await tester.pump();
+      expect(find.text('150%'), findsOneWidget);
+
+      // Tap quick mute icon button for that rider
+      final muteFinder = find.byIcon(Icons.volume_up_rounded).last;
+      await tester.ensureVisible(muteFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(muteFinder);
+      await tester.pump();
+      expect(find.text('消音'), findsOneWidget);
+      expect(controller.getPeerVolume('peer-jiro'), equals(0.0));
+
+      // Tap quick unmute icon button to restore 100%
+      final unmuteFinder = find.byIcon(Icons.volume_off_rounded);
+      await tester.ensureVisible(unmuteFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(unmuteFinder);
+      await tester.pump();
+      expect(find.text('100%'), findsOneWidget);
+      expect(controller.getPeerVolume('peer-jiro'), equals(1.0));
+    });
   });
 }

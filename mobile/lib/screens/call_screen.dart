@@ -283,6 +283,9 @@ class CallScreen extends StatelessWidget {
                                 isSpeaking: peer.isSpeaking,
                                 isConnected: peer.isConnected,
                                 connectionLabel: peer.connectionLabel,
+                                volume: peer.volume,
+                                onVolumeChanged: (v) =>
+                                    controller.setPeerVolume(peer.peerId, v),
                               ),
                             if (!controller.hasTurnServer &&
                                 peers.any((p) =>
@@ -494,6 +497,8 @@ class _RiderCard extends StatelessWidget {
   final bool isSpeaking;
   final bool isConnected;
   final String connectionLabel;
+  final double volume;
+  final ValueChanged<double>? onVolumeChanged;
 
   const _RiderCard({
     required this.name,
@@ -502,11 +507,17 @@ class _RiderCard extends StatelessWidget {
     required this.isSpeaking,
     required this.isConnected,
     required this.connectionLabel,
+    this.volume = 1.0,
+    this.onVolumeChanged,
   });
 
   @override
   Widget build(BuildContext context) {
     final highlightSpeaking = !isMuted && isSpeaking && isConnected;
+    final pct = (volume * 100).round();
+    final isVolumeZero = pct == 0;
+    final isVolumeModified = pct != 100;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -520,62 +531,171 @@ class _RiderCard extends StatelessWidget {
           width: highlightSpeaking ? 2 : 1,
         ),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CircleAvatar(
-            radius: 20,
-            backgroundColor: isMuted
-                ? const Color(0xFF30363D)
-                : const Color(0xFF00E676).withValues(alpha: 0.2),
-            child: Icon(
-              isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
-              color: isMuted ? const Color(0xFF9EA7B3) : const Color(0xFF00E676),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: isMuted
+                    ? const Color(0xFF30363D)
+                    : const Color(0xFF00E676).withValues(alpha: 0.2),
+                child: Icon(
+                  isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                  color:
+                      isMuted ? const Color(0xFF9EA7B3) : const Color(0xFF00E676),
                 ),
-                Text(
-                  isMuted ? 'ミュート中' : (highlightSpeaking ? '発言中...' : 'マイクON'),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      isMuted
+                          ? 'ミュート中'
+                          : (highlightSpeaking ? '発言中...' : 'マイクON'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isMuted
+                            ? const Color(0xFF9EA7B3)
+                            : const Color(0xFF00E676),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: (isConnected
+                          ? const Color(0xFF00E676)
+                          : const Color(0xFFFF9800))
+                      .withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  connectionLabel,
                   style: TextStyle(
                     fontSize: 12,
-                    color: isMuted
-                        ? const Color(0xFF9EA7B3)
-                        : const Color(0xFF00E676),
+                    fontWeight: FontWeight.w700,
+                    color: isConnected
+                        ? const Color(0xFF00E676)
+                        : const Color(0xFFFF9800),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: (isConnected
-                      ? const Color(0xFF00E676)
-                      : const Color(0xFFFF9800))
-                  .withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              connectionLabel,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: isConnected
-                    ? const Color(0xFF00E676)
-                    : const Color(0xFFFF9800),
+          if (!isSelf && onVolumeChanged != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0D1117),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFF262C36)),
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 34,
+                      minHeight: 34,
+                    ),
+                    tooltip: isVolumeZero ? '音量を戻す (100%)' : 'この人を消音 (0%)',
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      onVolumeChanged!(isVolumeZero ? 1.0 : 0.0);
+                    },
+                    icon: Icon(
+                      isVolumeZero
+                          ? Icons.volume_off_rounded
+                          : (pct > 120
+                              ? Icons.volume_up_rounded
+                              : Icons.volume_down_rounded),
+                      size: 20,
+                      color: isVolumeZero
+                          ? const Color(0xFFFF5252)
+                          : const Color(0xFFFF9800),
+                    ),
+                  ),
+                  Expanded(
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 4,
+                        thumbShape: const RoundSliderThumbShape(
+                          enabledThumbRadius: 9,
+                        ),
+                        overlayShape: const RoundSliderOverlayShape(
+                          overlayRadius: 16,
+                        ),
+                        activeTrackColor: isVolumeZero
+                            ? const Color(0xFFFF5252)
+                            : const Color(0xFFFF9800),
+                        inactiveTrackColor: const Color(0xFF30363D),
+                        thumbColor: isVolumeZero
+                            ? const Color(0xFFFF5252)
+                            : const Color(0xFFFF9800),
+                      ),
+                      child: Slider(
+                        value: volume.clamp(0.0, 2.0),
+                        min: 0.0,
+                        max: 2.0,
+                        divisions: 20,
+                        onChanged: onVolumeChanged,
+                      ),
+                    ),
+                  ),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: isVolumeModified
+                        ? () {
+                            HapticFeedback.selectionClick();
+                            onVolumeChanged!(1.0);
+                          }
+                        : null,
+                    child: Container(
+                      width: 54,
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isVolumeModified
+                            ? const Color(0xFFFF9800).withValues(alpha: 0.16)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        isVolumeZero ? '消音' : '$pct%',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: isVolumeZero
+                              ? const Color(0xFFFF5252)
+                              : (isVolumeModified
+                                  ? const Color(0xFFFF9800)
+                                  : const Color(0xFF9EA7B3)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
+          ],
         ],
       ),
     );
