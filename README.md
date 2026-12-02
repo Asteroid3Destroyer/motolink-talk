@@ -28,8 +28,8 @@
    - **常時通話（ワンタップミュート）** と **PTT（長押し送信トランシーバー）** を即切替
    - 誤操作による通話終了を防ぐ大型確認ダイアログ
 
-5. **アカウント登録不要**
-   - ライダー名とルームコード（例: `HAKONE1`）を決めるだけで即合流できます。
+5. **アカウント登録不要 ＆ QRコード招待対応**
+   - ライダー名とルームコード（例: `HAKONE1`）を決めるだけ。連絡先を交換していない相手とも、**招待QRを表示 → カメラで読み取るだけ**で即合流できます（アプリ未導入の相手も標準カメラでブラウザ版へ直行可能）。
 
 ---
 
@@ -78,7 +78,8 @@ npm start
 - `MotoLinkTalk.ipa`（iPhone SideStore 用・未署名 IPA）
 - `source.json`（SideStore オンライン配布・更新用ソース）
 
-iPhone の友達への導入・7日自動更新手順は [docs/SIDESTORE_GUIDE.md](docs/SIDESTORE_GUIDE.md) をそのまま共有してご利用ください。
+- **友人・一般ライダー向け（図解付きマニュアル）**: [docs/FRIEND_GUIDE.md](docs/FRIEND_GUIDE.md) をそのまま共有してご利用ください。
+- **iPhone SideStore 詳細手順（技術向けメモ）**: [docs/SIDESTORE_GUIDE.md](docs/SIDESTORE_GUIDE.md)
 
 ---
 

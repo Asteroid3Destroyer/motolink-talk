@@ -1,5 +1,7 @@
 # iPhone 向け SideStore 導入・自動更新マニュアル（完全無料）
 
+> 🏍️ **友人へ共有する場合は、図解付きの [初心者向け・かんたん導入＆使い方ガイド（FRIEND_GUIDE.md）](./FRIEND_GUIDE.md) の利用をおすすめします！**
+
 App Store を使わず、**完全0円**で「MotoLink Talk」を iPhone に入れて運用するための手順書です。
 最初の1回だけ PC/Mac に繋げば、以降は **自宅の Wi-Fi 環境で自動更新** できます。
 
