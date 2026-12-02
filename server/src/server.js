@@ -9,7 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
 
 export function buildIceServers(env = process.env) {
-  const stunRaw = env.STUN_URLS || 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302';
+  const stunRaw = env.STUN_URLS || 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun.cloudflare.com:3478';
   const stunUrls = stunRaw
     .split(',')
     .map((s) => s.trim())

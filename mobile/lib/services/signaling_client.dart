@@ -12,6 +12,7 @@ class SignalingClient {
   Timer? _watchdogTimer;
   DateTime _lastActivity = DateTime.now();
   bool _manualDisconnect = false;
+  Completer<bool>? _aliveProbeCompleter;
   int? lastLatencyMs;
 
   SignalingMessageHandler? onMessage;
@@ -28,7 +29,7 @@ class SignalingClient {
       await channel.ready.timeout(const Duration(seconds: 6));
     } catch (e) {
       try {
-        await channel.sink.close();
+        await channel.sink.close().timeout(const Duration(seconds: 1));
       } catch (_) {}
       rethrow;
     }
@@ -39,6 +40,10 @@ class SignalingClient {
     _subscription = channel.stream.listen(
       (raw) {
         _lastActivity = DateTime.now();
+        final probe = _aliveProbeCompleter;
+        if (probe != null && !probe.isCompleted) {
+          probe.complete(true);
+        }
         try {
           final decoded = jsonDecode(raw as String);
           if (decoded is Map<String, dynamic>) {
@@ -62,6 +67,27 @@ class SignalingClient {
     );
 
     _startHeartbeat();
+  }
+
+  /// Sends an immediate ping and waits up to [timeout] for any server response.
+  /// Returns false if the underlying TCP socket is dead / half-open.
+  Future<bool> verifyAlive({
+    Duration timeout = const Duration(milliseconds: 2500),
+  }) async {
+    if (_channel == null) return false;
+    final completer = Completer<bool>();
+    _aliveProbeCompleter = completer;
+    send({
+      'type': 'ping',
+      'ts': DateTime.now().millisecondsSinceEpoch,
+    });
+    try {
+      return await completer.future.timeout(timeout, onTimeout: () => false);
+    } finally {
+      if (identical(_aliveProbeCompleter, completer)) {
+        _aliveProbeCompleter = null;
+      }
+    }
   }
 
   void send(Map<String, dynamic> payload) {
@@ -97,6 +123,10 @@ class SignalingClient {
 
   void _handleSocketLost(String reason) {
     if (_channel == null && _subscription == null) return;
+    final probe = _aliveProbeCompleter;
+    if (probe != null && !probe.isCompleted) {
+      probe.complete(false);
+    }
     _cleanup();
     if (!_manualDisconnect) {
       onDisconnected?.call(reason);
@@ -105,6 +135,10 @@ class SignalingClient {
 
   Future<void> disconnect({bool notify = false}) async {
     _manualDisconnect = !notify;
+    final probe = _aliveProbeCompleter;
+    if (probe != null && !probe.isCompleted) {
+      probe.complete(false);
+    }
     _cleanup();
     if (notify) {
       onDisconnected?.call('manual');

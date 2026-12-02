@@ -203,7 +203,7 @@ class CallScreen extends StatelessWidget {
                             name: '${controller.displayName}（自分）',
                             isSelf: true,
                             isMuted: !controller.isTransmitting,
-                            isSpeaking: controller.isTransmitting,
+                            isSpeaking: controller.isSelfSpeaking,
                             isConnected:
                                 controller.phase == ConnectionPhase.connected,
                             connectionLabel:
@@ -229,7 +229,7 @@ class CallScreen extends StatelessWidget {
                                 ),
                               ),
                             )
-                          else
+                          else ...[
                             for (final peer in peers)
                               _RiderCard(
                                 name: peer.displayName,
@@ -239,6 +239,29 @@ class CallScreen extends StatelessWidget {
                                 isConnected: peer.isConnected,
                                 connectionLabel: peer.connectionLabel,
                               ),
+                            if (!controller.hasTurnServer &&
+                                peers.any((p) =>
+                                    !p.isConnected && p.connectionLabel == '再接続中'))
+                              Container(
+                                margin: const EdgeInsets.only(top: 6),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF2B1F0A),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFFF9800),
+                                  ),
+                                ),
+                                child: const Text(
+                                  '音声経路（P2P）の接続に失敗しています。異なる回線（4G/5GとWi-Fi等）で繋がらない場合は、Renderに無料のTURNサーバー環境変数（TURN_URLS等）を設定してください。',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFFFFCC80),
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ],
                       ),
                     ),

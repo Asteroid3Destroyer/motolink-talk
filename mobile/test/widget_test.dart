@@ -99,6 +99,8 @@ void main() {
       );
 
       expect(find.text('マイク ON（タップでミュート）'), findsOneWidget);
+      expect(find.text('発言中...'), findsNothing);
+      expect(find.text('マイクON'), findsOneWidget);
 
       await controller.toggleMute();
       await tester.pump();

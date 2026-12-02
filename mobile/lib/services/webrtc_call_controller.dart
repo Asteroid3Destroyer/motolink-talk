@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:http/http.dart' as http;
 import '../models/call_models.dart';
@@ -31,7 +31,7 @@ class _PeerSession {
   });
 }
 
-class WebRtcCallController extends ChangeNotifier {
+class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
   final SettingsStorage _storage;
   final IntercomAudioService _audioService;
   final VoiceAnnouncer _announcer;
@@ -42,6 +42,8 @@ class WebRtcCallController extends ChangeNotifier {
   MediaStream? _localStream;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   Timer? _reconnectTimer;
+  Timer? _joinAckTimer;
+  Timer? _recoveryWatchdogTimer;
   Timer? _statsTimer;
   Timer? _btPollTimer;
 
@@ -52,8 +54,10 @@ class WebRtcCallController extends ChangeNotifier {
   bool _useSpeaker = false;
   bool _ttsEnabled = true;
   bool _bluetoothConnected = false;
+  bool _isSelfSpeaking = false;
   bool _isCallActive = false;
   bool _isConnectingAttempt = false;
+  bool _pendingImmediateReconnect = false;
   bool _hasCompletedInitialJoin = false;
   int _reconnectAttempt = 0;
   int _reconnectCount = 0;
@@ -70,6 +74,7 @@ class WebRtcCallController extends ChangeNotifier {
       'urls': [
         'stun:stun.l.google.com:19302',
         'stun:stun1.l.google.com:19302',
+        'stun:stun.cloudflare.com:3478',
       ],
     },
   ];
@@ -89,10 +94,28 @@ class WebRtcCallController extends ChangeNotifier {
   bool get isPttPressed => _isPttPressed;
   bool get isTransmitting =>
       _talkMode == TalkMode.alwaysOn ? !_isMuted : _isPttPressed;
+  bool get isSelfSpeaking => isTransmitting && _isSelfSpeaking;
   bool get useSpeaker => _useSpeaker;
   bool get ttsEnabled => _ttsEnabled;
   bool get bluetoothConnected => _bluetoothConnected;
   bool get isCallActive => _isCallActive;
+  bool get hasTurnServer {
+    for (final server in _iceServers) {
+      final urls = server['urls'];
+      if (urls is String && (urls.startsWith('turn:') || urls.startsWith('turns:'))) {
+        return true;
+      }
+      if (urls is List) {
+        for (final u in urls) {
+          if (u is String && (u.startsWith('turn:') || u.startsWith('turns:'))) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   int get reconnectAttempt => _reconnectAttempt;
   int get reconnectCount => _reconnectCount;
   int? get latencyMs => _signaling.lastLatencyMs;
@@ -135,7 +158,9 @@ class WebRtcCallController extends ChangeNotifier {
 
     _isMuted = false;
     _isPttPressed = false;
+    _isSelfSpeaking = false;
     _isCallActive = true;
+    _pendingImmediateReconnect = false;
     _hasCompletedInitialJoin = false;
     _reconnectAttempt = 0;
     _reconnectCount = 0;
@@ -144,6 +169,7 @@ class WebRtcCallController extends ChangeNotifier {
     notifyListeners();
 
     await _storage.setActiveCallSession(true);
+    WidgetsBinding.instance.addObserver(this);
 
     await _audioService.startCallService(
       roomCode: _roomCode,
@@ -157,6 +183,7 @@ class WebRtcCallController extends ChangeNotifier {
     await _audioService.setAudioRoute(useSpeaker: _useSpeaker);
 
     _startConnectivityWatcher();
+    _startRecoveryWatchdog();
     _startStatsAndBluetoothPolling();
 
     await _connectAndJoin(isReconnect: isAutoResumeOnLaunch);
@@ -165,8 +192,15 @@ class WebRtcCallController extends ChangeNotifier {
 
   Future<void> leaveCall() async {
     _isCallActive = false;
+    _pendingImmediateReconnect = false;
+    _isSelfSpeaking = false;
+    WidgetsBinding.instance.removeObserver(this);
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+    _joinAckTimer?.cancel();
+    _joinAckTimer = null;
+    _recoveryWatchdogTimer?.cancel();
+    _recoveryWatchdogTimer = null;
     _connectivitySub?.cancel();
     _connectivitySub = null;
     _statsTimer?.cancel();
@@ -188,6 +222,14 @@ class WebRtcCallController extends ChangeNotifier {
     _phase = ConnectionPhase.idle;
     _lastError = null;
     notifyListeners();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_isCallActive) return;
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_probeAndRecoverIfNeeded());
+    }
   }
 
   Future<void> setTalkMode(TalkMode mode) async {
@@ -269,8 +311,15 @@ class WebRtcCallController extends ChangeNotifier {
   Future<void> forceReconnectNow() async {
     if (!_isCallActive) return;
     _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _joinAckTimer?.cancel();
+    _joinAckTimer = null;
     _reconnectAttempt = 0;
     await _signaling.disconnect(notify: false);
+    if (_isConnectingAttempt) {
+      _pendingImmediateReconnect = true;
+      return;
+    }
     _phase = ConnectionPhase.reconnecting;
     notifyListeners();
     await _connectAndJoin(isReconnect: true);
@@ -298,6 +347,9 @@ class WebRtcCallController extends ChangeNotifier {
     final tracks = _localStream?.getAudioTracks() ?? const [];
     for (final track in tracks) {
       track.enabled = active;
+    }
+    if (!active && _isSelfSpeaking) {
+      _isSelfSpeaking = false;
     }
   }
 
@@ -332,13 +384,18 @@ class WebRtcCallController extends ChangeNotifier {
   }
 
   Future<void> _connectAndJoin({required bool isReconnect}) async {
-    if (!_isCallActive || _isConnectingAttempt) return;
+    if (!_isCallActive) return;
+    if (_isConnectingAttempt) {
+      _pendingImmediateReconnect = true;
+      return;
+    }
     _isConnectingAttempt = true;
 
     try {
       final connectivity = await Connectivity().checkConnectivity();
       final isOffline = connectivity.every((r) => r == ConnectivityResult.none);
       if (isOffline) {
+        await _signaling.disconnect(notify: false);
         _phase = ConnectionPhase.offlineWaiting;
         _lastError = '圏外です。電波復帰を待機しています。';
         await _audioService.updateCallStatus('圏外待機中（自動再接続します）');
@@ -352,9 +409,13 @@ class WebRtcCallController extends ChangeNotifier {
       notifyListeners();
 
       await _fetchIceConfig();
+      if (!_isCallActive) return;
+
       final wsUri = ServerUrlUtils.toWebSocketUri(_serverUrl);
       await _signaling.connect(wsUri);
+      if (!_isCallActive) return;
 
+      _startJoinAckTimer();
       _signaling.send({
         'type': 'join',
         'roomCode': _roomCode,
@@ -364,25 +425,49 @@ class WebRtcCallController extends ChangeNotifier {
         'reconnect': _hasCompletedInitialJoin || isReconnect,
       });
     } catch (e) {
+      _joinAckTimer?.cancel();
+      _joinAckTimer = null;
       _lastError = 'サーバー接続待機中...';
-      _scheduleReconnect();
+      if (_isCallActive) {
+        _scheduleReconnect();
+      }
     } finally {
       _isConnectingAttempt = false;
+      if (_pendingImmediateReconnect && _isCallActive) {
+        _pendingImmediateReconnect = false;
+        if (!_signaling.isConnected || _phase != ConnectionPhase.connected) {
+          unawaited(_connectAndJoin(isReconnect: true));
+        }
+      }
     }
+  }
+
+  void _startJoinAckTimer() {
+    _joinAckTimer?.cancel();
+    _joinAckTimer = Timer(const Duration(seconds: 5), () {
+      _joinAckTimer = null;
+      if (_isCallActive && _phase != ConnectionPhase.connected) {
+        unawaited(forceReconnectNow());
+      }
+    });
   }
 
   void _handleSignalingDisconnected(String reason) {
     if (!_isCallActive) return;
+    _joinAckTimer?.cancel();
+    _joinAckTimer = null;
     _phase = ConnectionPhase.reconnecting;
     _lastError = '通信が不安定です。自動再接続しています...';
     notifyListeners();
     _audioService.updateCallStatus('再接続中...（自動復帰待機）');
 
     if (_hasCompletedInitialJoin) {
-      _announcer.announce(
-        '通信が切れました。自動で再接続を待機します。',
-        categoryKey: 'signal_lost',
-        cooldown: const Duration(seconds: 15),
+      unawaited(
+        _announcer.announce(
+          '通信が切れました。自動で再接続を待機します。',
+          categoryKey: 'signal_lost',
+          cooldown: const Duration(seconds: 15),
+        ),
       );
     }
 
@@ -396,8 +481,10 @@ class WebRtcCallController extends ChangeNotifier {
     _reconnectAttempt++;
 
     _reconnectTimer = Timer(delay, () {
-      if (_isCallActive && !_signaling.isConnected) {
-        _connectAndJoin(isReconnect: true);
+      _reconnectTimer = null;
+      if (_isCallActive &&
+          (!_signaling.isConnected || _phase != ConnectionPhase.connected)) {
+        unawaited(_connectAndJoin(isReconnect: true));
       }
     });
   }
@@ -409,22 +496,104 @@ class WebRtcCallController extends ChangeNotifier {
       final isOffline = results.every((r) => r == ConnectivityResult.none);
       if (isOffline) {
         _reconnectTimer?.cancel();
+        _reconnectTimer = null;
+        _joinAckTimer?.cancel();
+        _joinAckTimer = null;
+        unawaited(_signaling.disconnect(notify: false));
         _phase = ConnectionPhase.offlineWaiting;
         _lastError = '圏外です。電波が戻り次第、自動で再接続します。';
         notifyListeners();
         _audioService.updateCallStatus('圏外待機中（自動再接続します）');
-        _announcer.announce(
-          '圏外になりました。電波が戻り次第、自動で再接続します。',
-          categoryKey: 'offline_waiting',
-          cooldown: const Duration(seconds: 20),
+        unawaited(
+          _announcer.announce(
+            '圏外になりました。電波が戻り次第、自動で再接続します。',
+            categoryKey: 'offline_waiting',
+            cooldown: const Duration(seconds: 20),
+          ),
         );
       } else {
-        // Network returned! Trigger immediate reconnection if signaling is down.
-        if (!_signaling.isConnected) {
-          _reconnectTimer?.cancel();
-          _reconnectAttempt = 0;
-          _connectAndJoin(isReconnect: true);
+        // Network returned or switched interface (e.g. Wi-Fi <-> 4G/5G).
+        unawaited(_onNetworkOnlineDetected());
+      }
+    });
+  }
+
+  Future<void> _onNetworkOnlineDetected() async {
+    if (!_isCallActive) return;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _reconnectAttempt = 0;
+
+    if (_isConnectingAttempt) {
+      _pendingImmediateReconnect = true;
+      return;
+    }
+
+    if (!_signaling.isConnected || _phase != ConnectionPhase.connected) {
+      await _connectAndJoin(isReconnect: true);
+      return;
+    }
+
+    // Even if _signaling.isConnected is true, verify the old TCP socket isn't
+    // a zombie bound to a previous network interface after Airplane Mode toggle.
+    final alive = await _signaling.verifyAlive();
+    if (!alive && _isCallActive) {
+      await forceReconnectNow();
+    }
+  }
+
+  Future<void> _probeAndRecoverIfNeeded() async {
+    if (!_isCallActive) return;
+    final connectivity = await Connectivity().checkConnectivity();
+    final isOffline = connectivity.every((r) => r == ConnectivityResult.none);
+    if (isOffline) {
+      if (_phase != ConnectionPhase.offlineWaiting) {
+        await _signaling.disconnect(notify: false);
+        _phase = ConnectionPhase.offlineWaiting;
+        notifyListeners();
+      }
+      return;
+    }
+
+    if (!_signaling.isConnected || _phase != ConnectionPhase.connected) {
+      if (!_isConnectingAttempt) {
+        _reconnectTimer?.cancel();
+        _reconnectTimer = null;
+        await _connectAndJoin(isReconnect: true);
+      }
+      return;
+    }
+
+    final alive = await _signaling.verifyAlive();
+    if (!alive && _isCallActive) {
+      await forceReconnectNow();
+    }
+  }
+
+  void _startRecoveryWatchdog() {
+    _recoveryWatchdogTimer?.cancel();
+    // Safety net: ensures recovery never stalls even if OS drops a connectivity event.
+    _recoveryWatchdogTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      if (!_isCallActive || _isConnectingAttempt) return;
+      if (_phase == ConnectionPhase.connected && _signaling.isConnected) {
+        return;
+      }
+
+      final connectivity = await Connectivity().checkConnectivity();
+      final isOffline = connectivity.every((r) => r == ConnectivityResult.none);
+      if (isOffline) {
+        if (_phase != ConnectionPhase.offlineWaiting) {
+          await _signaling.disconnect(notify: false);
+          _phase = ConnectionPhase.offlineWaiting;
+          notifyListeners();
         }
+        return;
+      }
+
+      // Online, not connected, and no pending timer -> trigger immediate recovery!
+      if (_reconnectTimer == null && _joinAckTimer == null) {
+        _reconnectAttempt = 0;
+        await _connectAndJoin(isReconnect: true);
       }
     });
   }
@@ -469,6 +638,10 @@ class WebRtcCallController extends ChangeNotifier {
   }
 
   Future<void> _onJoined(Map<String, dynamic> msg) async {
+    _joinAckTimer?.cancel();
+    _joinAckTimer = null;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     final wasReconnect = _hasCompletedInitialJoin;
     _hasCompletedInitialJoin = true;
     _reconnectAttempt = 0;
@@ -841,30 +1014,48 @@ class WebRtcCallController extends ChangeNotifier {
 
   void _startStatsAndBluetoothPolling() {
     _statsTimer?.cancel();
-    _statsTimer = Timer.periodic(const Duration(milliseconds: 900), (_) async {
+    _statsTimer = Timer.periodic(const Duration(milliseconds: 800), (_) async {
       if (!_isCallActive) return;
       var changed = false;
+      var selfSpeaking = false;
+
+      if (!isTransmitting || _peers.isEmpty) {
+        selfSpeaking = false;
+      }
+
       for (final session in _peers.values.toList()) {
         final pc = session.pc;
         if (pc == null) continue;
         try {
           final stats = await pc.getStats();
-          var speaking = false;
+          var peerSpeaking = false;
           for (final report in stats) {
-            if (report.type == 'inbound-rtp' || report.type == 'track') {
-              final audioLevel = report.values['audioLevel'];
+            final values = report.values;
+            if (report.type == 'inbound-rtp' ||
+                (report.type == 'track' && values['remoteSource'] == true)) {
+              final audioLevel = values['audioLevel'];
               if (audioLevel is num && audioLevel > 0.025) {
-                speaking = true;
-                break;
+                peerSpeaking = true;
+              }
+            } else if (isTransmitting && report.type == 'media-source') {
+              final audioLevel = values['audioLevel'];
+              if (audioLevel is num && audioLevel > 0.03) {
+                selfSpeaking = true;
               }
             }
           }
-          if (session.info.isSpeaking != speaking) {
-            session.info = session.info.copyWith(isSpeaking: speaking);
+          if (session.info.isSpeaking != peerSpeaking) {
+            session.info = session.info.copyWith(isSpeaking: peerSpeaking);
             changed = true;
           }
         } catch (_) {}
       }
+
+      if (_isSelfSpeaking != selfSpeaking) {
+        _isSelfSpeaking = selfSpeaking;
+        changed = true;
+      }
+
       if (changed) notifyListeners();
     });
 
@@ -915,7 +1106,10 @@ class WebRtcCallController extends ChangeNotifier {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _reconnectTimer?.cancel();
+    _joinAckTimer?.cancel();
+    _recoveryWatchdogTimer?.cancel();
     _connectivitySub?.cancel();
     _statsTimer?.cancel();
     _btPollTimer?.cancel();
