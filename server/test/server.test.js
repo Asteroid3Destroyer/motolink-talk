@@ -94,6 +94,15 @@ describe('MotoLink Talk Signaling Server', () => {
 
     const qrBadRes = await fetch(`http://127.0.0.1:${port}/qr.svg`);
     assert.equal(qrBadRes.status, 400);
+
+    const guideRes = await fetch(`http://127.0.0.1:${port}/guide`);
+    assert.equal(guideRes.status, 200);
+    const guideHtml = await guideRes.text();
+    assert.match(guideHtml, /MotoLink Talk かんたん導入・使い方ガイド/);
+
+    const guideImgRes = await fetch(`http://127.0.0.1:${port}/guide-images/step1_iloader.jpg`);
+    assert.equal(guideImgRes.status, 200);
+    assert.match(guideImgRes.headers.get('content-type') || '', /image\/jpeg/);
   });
 
   it('joins room, relays offer/answer/ice, and handles seamless dead-zone reconnect without ghost duplicates', async () => {

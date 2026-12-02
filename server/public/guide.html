@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>MotoLink Talk かんたん導入・使い方ガイド</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #0d1117;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      line-height: 1.65;
+    }
+    .wrap {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 16px 16px 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .hero {
+      background: linear-gradient(135deg, #1f170a, #161b22);
+      border: 1.5px solid #ff9800;
+      border-radius: 20px;
+      padding: 20px;
+    }
+    .hero h1 { margin: 0 0 8px; font-size: 1.45rem; color: #ff9800; }
+    .hero p { margin: 0; color: #c9d1d9; font-size: 0.95rem; }
+    .nav-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+    }
+    .nav-btn {
+      display: block;
+      text-align: center;
+      padding: 12px 10px;
+      border-radius: 14px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      color: #e6edf3;
+      text-decoration: none;
+      font-weight: 800;
+      font-size: 0.92rem;
+    }
+    .nav-btn.primary { background: #ff9800; color: #000; border-color: #ff9800; }
+    .card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 18px;
+      padding: 18px;
+    }
+    .card h2 {
+      margin: 0 0 10px;
+      font-size: 1.2rem;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card h3 {
+      margin: 18px 0 8px;
+      font-size: 1.04rem;
+      color: #ff9800;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      background: rgba(255, 152, 0, 0.16);
+      color: #ff9800;
+      border: 1px solid rgba(255, 152, 0, 0.5);
+    }
+    .badge.green {
+      background: rgba(0, 230, 118, 0.14);
+      color: #00e676;
+      border-color: rgba(0, 230, 118, 0.45);
+    }
+    .copy-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin: 10px 0;
+    }
+    .copy-box code {
+      flex: 1;
+      overflow-wrap: anywhere;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.85rem;
+      color: #79c0ff;
+    }
+    .copy-btn {
+      flex-shrink: 0;
+      border: none;
+      border-radius: 10px;
+      background: #ff9800;
+      color: #000;
+      font-weight: 800;
+      padding: 8px 12px;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    .cta-btn {
+      display: block;
+      width: 100%;
+      text-align: center;
+      text-decoration: none;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: #00c853;
+      color: #000;
+      font-weight: 900;
+      font-size: 1.02rem;
+      margin: 10px 0;
+    }
+    .cta-btn.orange { background: #ff9800; }
+    .guide-img {
+      width: 100%;
+      height: auto;
+      border-radius: 14px;
+      border: 1px solid #30363d;
+      margin: 10px 0 12px;
+      display: block;
+      background: #fff;
+    }
+    .note {
+      background: #2b1f0a;
+      border: 1px solid #ff9800;
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin: 10px 0;
+      font-size: 0.9rem;
+    }
+    .note.green {
+      background: #0e291c;
+      border-color: #00e676;
+    }
+    ol, ul { padding-left: 20px; margin: 8px 0; }
+    li { margin: 6px 0; }
+    details {
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-top: 12px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 800;
+      color: #ff9800;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      font-size: 0.9rem;
+    }
+    th, td {
+      border: 1px solid #30363d;
+      padding: 8px 10px;
+      text-align: left;
+    }
+    th { background: #0d1117; color: #ff9800; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <span class="badge">完全無料・アカウント不要</span>
+      <h1 style="margin-top:8px;">MotoLink Talk かんたん導入＆使い方ガイド</h1>
+      <p>山奥やトンネルで電波が切れても、<strong>スマホを触らず自動で通話に復帰</strong>できるツーリング専用インカム通話アプリです。</p>
+    </div>
+
+    <div class="nav-grid">
+      <a class="nav-btn" href="#android">🤖 Android の方（3分）</a>
+      <a class="nav-btn" href="#iphone">📱 iPhone の方（10分）</a>
+      <a class="nav-btn" href="#touring">🏍️ 使い方・QR参加</a>
+      <a class="nav-btn primary" href="/join">🌐 今すぐWebで通話</a>
+    </div>
+
+    <div class="card">
+      <h2>🔗 最初に使う「接続先サーバーURL」</h2>
+      <p style="margin:0;color:#c9d1d9;font-size:0.9rem;">
+        アプリを入れたら、アプリ内の「接続先サーバーURL」欄に下のURLを入れてください（招待QRを読み取る場合は自動入力されます）。
+      </p>
+      <div class="copy-box">
+        <code id="serverUrlCode"></code>
+        <button class="copy-btn" data-copy-target="serverUrlCode">コピー</button>
+      </div>
+    </div>
+
+    <!-- Android -->
+    <div id="android" class="card">
+      <h2>🤖 Android の方向け <span class="badge green">PC不要・約3分</span></h2>
+      <ol>
+        <li>下の緑のボタンをタップして <strong>MotoLinkTalk.apk</strong> をダウンロードします。</li>
+      </ol>
+      <a class="cta-btn" href="https://github.com/Asteroid3Destroyer/motolink-talk/releases/latest/download/MotoLinkTalk.apk">
+        MotoLinkTalk.apk をダウンロード（最新版）
+      </a>
+      <ol start="2">
+        <li>ダウンロードしたファイルを開き、「この提供元からのアプリを許可」を ON にして <strong>インストール</strong> します。</li>
+        <li>
+          <strong>【超重要】走りながら声が切れないための設定（最初の1回だけ）</strong><br>
+          スマホの <strong>「設定」→「アプリ」→「MotoLink Talk」→「バッテリー」</strong> を開き、<strong>「制限なし」</strong> を選びます。
+          <div class="note">※「最適化」のままだと、画面を消してポケットに入れた数分後に通話が止まることがあります。</div>
+        </li>
+      </ol>
+    </div>
+
+    <!-- iPhone -->
+    <div id="iphone" class="card">
+      <h2>📱 iPhone の方向け <span class="badge">初回のみPC接続・約10分</span></h2>
+      <p style="margin:0;color:#c9d1d9;font-size:0.92rem;">
+        iPhone は App Store 以外からアプリを入れるため、<strong>最初の1回だけ</strong> パソコンとケーブルでつないで準備します（仲間の誰かのパソコン 1台を順番に使っても OK！）。
+      </p>
+
+      <h3>0. はじめる前に用意するもの（4つ）</h3>
+      <ol>
+        <li><strong>パソコン 1台</strong>（Windows でも Mac でも OK）＋ <strong>iPhone をつなぐ USB ケーブル</strong></li>
+        <li><strong>サブの無料 Apple ID</strong>（普段のメインIDでも動きますが、別ID推奨）
+          <div class="note">⚠️ <strong>大切な下準備</strong>：新しく Apple ID を作った場合は、iPhone の「App Store」で一度その ID にサインインし、何か無料アプリを1つ落として規約同意を済ませてください。</div>
+        </li>
+        <li><strong>iPhone にパスコード（画面ロック数字）</strong>が設定されていること</li>
+        <li>App Store から無料アプリ <strong>「LocalDevVPN」</strong> をダウンロードしておくこと</li>
+      </ol>
+
+      <h3>STEP 1：パソコンとつないで「SideStore」を入れる（初回だけ）</h3>
+      <img class="guide-img" src="/guide-images/step1_iloader.jpg" alt="STEP1 パソコンのiloaderとiPhone設定図解">
+      <ol>
+        <li>パソコンで <a href="https://sidestore.io" target="_blank" rel="noopener" style="color:#ff9800;font-weight:700;">https://sidestore.io</a> を開き、<strong>iloader</strong> をダウンロードして起動します。</li>
+        <li>iPhone とパソコンをケーブルでつなぎ、iPhone 側で <strong>「このコンピュータを信頼」</strong> をタップします。</li>
+        <li>iloader 画面で次の 2つをクリックします：
+          <ul>
+            <li><strong>「SideStore (Stable)」</strong> を選んでインストール</li>
+            <li>続けて <strong>「Manage Pairing File」→ SideStore 横の緑の「Place」</strong>（または <code>Place in All Apps</code>）をクリック<br>
+              👉 緑で <code>Pairing file placed successfully!</code> と出たらケーブルを外して OK！</li>
+          </ul>
+        </li>
+        <li>iPhone の <strong>「設定」</strong> を開いて 2つ ON にします：
+          <ul>
+            <li><strong>「一般」→「VPNとデバイス管理」</strong> → 自分の Apple ID → <strong>「信頼」</strong></li>
+            <li><strong>「プライバシーとセキュリティ」→ 一番下「デベロッパモード」ON</strong>（再起動後に「オンにする」を押す）</li>
+          </ul>
+        </li>
+      </ol>
+
+      <h3>STEP 2：iPhone で「SideStore」にログインする</h3>
+      <div class="note green">🔑 <strong>ポイント</strong>：自宅などの Wi-Fi に接続し、必ず <strong>LocalDevVPN を ON</strong> にしてから進めます。（他の VPN アプリは OFF）</div>
+      <img class="guide-img" src="/guide-images/step2_vpn_login.jpg" alt="STEP2 LocalDevVPNとSideStoreログイン図解">
+      <ol>
+        <li><strong>LocalDevVPN</strong> アプリを開き、スイッチをタップして <strong>Connect（ON）</strong> にします。</li>
+        <li><strong>SideStore</strong> を開き、<strong>Settings（右下歯車）</strong> から Apple ID でサインインします（6桁の確認コードが来たら入力）。</li>
+        <li>下の <strong>「My Apps」</strong> タブで SideStore 横の緑の <strong><code>7 DAYS</code></strong> を1回タップします。</li>
+      </ol>
+
+      <details>
+        <summary>⚠️ もし「-45063」や「503」エラーでログインできないとき（タップで図解を開く）</summary>
+        <img class="guide-img" src="/guide-images/step2b_error_fix.jpg" alt="エラー-45063修復図解">
+        <ol>
+          <li>SideStore の <strong>Settings → 一番下「User Customizations」</strong> → <strong>「On-Device Anisette」を OFF</strong> にする。</li>
+          <li><strong>SideStore を完全に終了</strong>（画面下からスワイプしてタスク画面から消す）。</li>
+          <li>開き直して <strong>Settings →「Anisette Servers」</strong> → <strong><code>SideStore (New)</code></strong> を選び <strong>「Enable Auto Rotation」を OFF</strong>。</li>
+          <li>もう一度 <strong>Settings → 一番下「User Customizations」</strong> を開き、
+            <strong>「Anisette Client Configuration」→ 一番下 <code>Fetch</code> → <code>Save as Overrides</code></strong> を押してから 1つ戻って <strong><code>Reset adi.pb</code></strong>（※設定を残すか聞かれたら残す）。</li>
+          <li><strong>もう一度 SideStore を完全に終了</strong>して開き直し、Wi-Fi＋LocalDevVPN ON の状態でログインする。</li>
+        </ol>
+      </details>
+
+      <h3>STEP 3：MotoLink Talk アプリを入れる</h3>
+      <img class="guide-img" src="/guide-images/step3_install_app.jpg" alt="STEP3 Sources追加とGET図解">
+      <ol>
+        <li><strong>LocalDevVPN が ON</strong> のまま SideStore の下タブ <strong>「Sources」</strong> → 右上 <strong><code>+</code></strong> をタップします。</li>
+        <li>下のソース URL をコピーして貼り付けます：</li>
+      </ol>
+      <div class="copy-box">
+        <code id="sourceUrlCode">https://github.com/Asteroid3Destroyer/motolink-talk/releases/latest/download/source.json</code>
+        <button class="copy-btn" data-copy-target="sourceUrlCode">コピー</button>
+      </div>
+      <ol start="3">
+        <li>出た <strong>「MotoLink Talk」</strong> をタップ → 青い <strong><code>GET</code></strong> を押せばインストール完了！</li>
+        <li>入れ終わったら <strong>LocalDevVPN は OFF（Disconnect）</strong> に戻して構いません。</li>
+      </ol>
+
+      <h3>STEP 4：7日ごとの自動更新（ほったらかし設定）</h3>
+      <ol>
+        <li>iPhone 標準の <strong>「ショートカット」</strong> アプリ → 下の <strong>「オートメーション」</strong> → 右上 <strong><code>+</code></strong></li>
+        <li><strong>「時刻」</strong> → 毎日 <strong>02:00</strong>（自宅 Wi-Fi にいる時間）→ <strong>「すぐに実行」</strong></li>
+        <li>アクションを順番に 4つ追加：
+          <strong>① LocalDevVPN「Connect」 → ②「待機」3秒 → ③ SideStore「Refresh All Apps」 → ④ LocalDevVPN「Disconnect」</strong>
+        </li>
+      </ol>
+    </div>
+
+    <!-- Touring usage -->
+    <div id="touring" class="card">
+      <h2>🏍️ ツーリング当日の使い方・QR参加</h2>
+      <img class="guide-img" src="/guide-images/step4_qr_touring.jpg" alt="QR招待と走行中の画面見方">
+      <ul>
+        <li><strong>部屋を作る人</strong>：名前・ルームコード（または「生成」ボタン）を入れ、<strong>「招待QRを表示」</strong>（通話中は右上の <strong>「QR招待」</strong>）を相手に見せます。</li>
+        <li><strong>合流する人（アプリあり）</strong>：ホーム画面下の <strong>「QRを読み取って参加」</strong> で相手の QR を写すだけ！連絡先交換なしで即合流できます。</li>
+        <li><strong>アプリ未導入 / 7日切れの緊急参加</strong>：iPhone / Android の <strong>標準カメラ</strong> で相手の QR を写して出たリンクを開けば、そのままブラウザ版で話せます。</li>
+      </ul>
+
+      <table>
+        <thead>
+          <tr><th>画面のボタン</th><th>役割</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>緑の大きなボタン</strong></td><td>自分のマイク ON / ミュート切替</td></tr>
+          <tr><td><strong>常時通話 / PTT</strong></td><td>「いつも話す」と「押した時だけ話す」を切替</td></tr>
+          <tr><td><strong>インカム / スピーカー</strong></td><td>ヘルメットインカムは「インカム」、部屋テスト時は「スピーカー」</td></tr>
+          <tr><td><strong>赤い「通話終了」</strong></td><td>確認ダイアログ付きで通話を終了</td></tr>
+        </tbody>
+      </table>
+
+      <div class="note green" style="margin-top:12px;">
+        🏔️ <strong>トンネル・山奥で圏外になったら</strong>：スマホは触らずそのまま走り続けて大丈夫です。電波が戻れば数秒で自動復帰して音声で知らせてくれます！
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>❓ 困ったとき（Q&A）</h2>
+      <ul>
+        <li><strong>室内テストで音が聞こえない</strong>：Bluetooth インカム未接続時は耳元の小さい受話口から出ています。通話画面下の <strong>「インカム」→「スピーカー」</strong> ボタンに切り替えてお試しください。</li>
+        <li><strong>QRカメラが動かない</strong>：スマホの「設定 → MotoLink Talk → カメラ」を ON にしてください。</li>
+        <li><strong>アプリを入れ忘れて集合場所に来た</strong>：<a class="cta-btn orange" href="/join" style="margin-top:8px;">ブラウザ版（/join）で今すぐ参加する</a></li>
+      </ul>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var serverEl = document.getElementById('serverUrlCode');
+      if (serverEl) serverEl.textContent = location.origin;
+      document.querySelectorAll('.copy-btn').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          var target = document.getElementById(btn.getAttribute('data-copy-target'));
+          if (!target) return;
+          try {
+            await navigator.clipboard.writeText(target.textContent.trim());
+            var old = btn.textContent;
+            btn.textContent = 'コピー済み!';
+            setTimeout(function () { btn.textContent = old; }, 1600);
+          } catch (_) {}
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

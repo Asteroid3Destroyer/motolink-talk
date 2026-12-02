@@ -123,6 +123,31 @@ export function createSignalingServer({
       }
     }
 
+    if (urlPath === '/guide' || urlPath === '/guide/') {
+      const guidePath = path.join(PUBLIC_DIR, 'guide.html');
+      if (fs.existsSync(guidePath)) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        fs.createReadStream(guidePath).pipe(res);
+        return;
+      }
+    }
+
+    if (urlPath.startsWith('/guide-images/')) {
+      const fileName = path.basename(urlPath);
+      if (/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png)$/.test(fileName)) {
+        const imgPath = path.join(PUBLIC_DIR, 'guide-images', fileName);
+        if (fs.existsSync(imgPath)) {
+          const contentType = fileName.endsWith('.png') ? 'image/png' : 'image/jpeg';
+          res.writeHead(200, {
+            'Content-Type': contentType,
+            'Cache-Control': 'public, max-age=3600',
+          });
+          fs.createReadStream(imgPath).pipe(res);
+          return;
+        }
+      }
+    }
+
     if (urlPath === '/') {
       const stats = roomManager.getStats();
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -132,7 +157,8 @@ export function createSignalingServer({
 <style>body{font-family:system-ui,sans-serif;background:#0d1117;color:#e6edf3;padding:2rem;line-height:1.6}
 .card{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:1.5rem;max-width:560px}
 .badge{display:inline-block;background:#00e67622;color:#00e676;padding:0.2rem 0.6rem;border-radius:999px;font-weight:700}
-.btn{display:inline-block;margin-top:0.8rem;background:#ff9800;color:#000;padding:0.65rem 1.1rem;border-radius:10px;text-decoration:none;font-weight:800}</style>
+.btn{display:inline-block;margin-top:0.8rem;margin-right:0.6rem;background:#ff9800;color:#000;padding:0.65rem 1.1rem;border-radius:10px;text-decoration:none;font-weight:800}
+.btn.sec{background:#21262d;color:#e6edf3;border:1px solid #30363d}</style>
 </head>
 <body><div class="card">
 <span class="badge">ONLINE</span>
@@ -140,6 +166,7 @@ export function createSignalingServer({
 <p>Active touring rooms: <strong>${stats.rooms}</strong> / Riders connected: <strong>${stats.peers}</strong></p>
 <p>WebSocket endpoint: <code>ws://&lt;host&gt;</code></p>
 <a class="btn" href="/join">ブラウザ版で通話に参加する (/join)</a>
+<a class="btn sec" href="/guide">導入・使い方ガイド (/guide)</a>
 </div></body></html>`);
       return;
     }
