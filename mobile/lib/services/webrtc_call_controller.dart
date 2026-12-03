@@ -54,6 +54,8 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
   bool _isPttPressed = false;
   bool _useSpeaker = false;
   bool _ttsEnabled = true;
+  Map<VoiceAnnouncementCategory, bool> _voiceGuideFilters =
+      defaultVoiceGuideFilters();
   bool _bluetoothConnected = false;
   bool _isSelfSpeaking = false;
   bool _isCallActive = false;
@@ -129,6 +131,12 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
   bool get isSelfSpeaking => isTransmitting && _isSelfSpeaking;
   bool get useSpeaker => _useSpeaker;
   bool get ttsEnabled => _ttsEnabled;
+  Map<VoiceAnnouncementCategory, bool> get voiceGuideFilters =>
+      Map<VoiceAnnouncementCategory, bool>.unmodifiable(_voiceGuideFilters);
+  bool isVoiceCategoryEnabled(VoiceAnnouncementCategory category) =>
+      _voiceGuideFilters[category] ?? true;
+  int get enabledVoiceFilterCount =>
+      VoiceAnnouncementCategory.values.where(isVoiceCategoryEnabled).length;
   bool get bluetoothConnected => _bluetoothConnected;
   bool get isCallActive => _isCallActive;
   bool get hasTurnServer {
@@ -240,6 +248,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     required TalkMode talkMode,
     required bool useSpeaker,
     required bool ttsEnabled,
+    Map<VoiceAnnouncementCategory, bool>? voiceGuideFilters,
     bool isAutoResumeOnLaunch = false,
   }) async {
     final hasPermissions = await _audioService.ensurePermissions();
@@ -253,6 +262,13 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     _peerVolumes
       ..clear()
       ..addAll(await _storage.loadPeerVolumes());
+    final resolvedFilters = voiceGuideFilters != null
+        ? {
+            for (final c in VoiceAnnouncementCategory.values)
+              c: voiceGuideFilters[c] ?? true,
+          }
+        : (await _storage.loadSettings()).resolvedVoiceGuideFilters();
+    _voiceGuideFilters = resolvedFilters;
     _displayName = displayName.trim().isEmpty ? 'Rider' : displayName.trim();
     _roomCode = RoomCodeUtils.normalize(roomCode);
     _serverUrl = serverUrl.trim();
@@ -260,6 +276,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     _useSpeaker = useSpeaker;
     _ttsEnabled = ttsEnabled;
     _announcer.enabled = ttsEnabled;
+    _announcer.applyFilters(_voiceGuideFilters);
 
     _isMuted = false;
     _isPttPressed = false;
@@ -356,6 +373,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
         mode == TalkMode.pushToTalk
             ? 'トランシーバーモードに切り替えました'
             : '常時通話モードに切り替えました',
+        category: VoiceAnnouncementCategory.controlsFeedback,
         categoryKey: 'talk_mode',
         cooldown: const Duration(seconds: 2),
       ),
@@ -385,6 +403,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(
       _announcer.announce(
         _isMuted ? 'マイクをミュートしました' : 'マイクをオンにしました',
+        category: VoiceAnnouncementCategory.controlsFeedback,
         categoryKey: 'mute_toggle',
         cooldown: const Duration(seconds: 2),
       ),
@@ -416,6 +435,33 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
         cooldown: const Duration(seconds: 1),
       );
     }
+  }
+
+  Future<void> setVoiceGuideCategory(
+    VoiceAnnouncementCategory category,
+    bool enabled,
+  ) async {
+    final next = Map<VoiceAnnouncementCategory, bool>.from(_voiceGuideFilters)
+      ..[category] = enabled;
+    await setAllVoiceGuideCategories(next);
+  }
+
+  Future<void> setAllVoiceGuideCategories(
+    Map<VoiceAnnouncementCategory, bool> filters,
+  ) async {
+    _voiceGuideFilters = {
+      for (final category in VoiceAnnouncementCategory.values)
+        category: filters[category] ?? true,
+    };
+    _announcer.applyFilters(_voiceGuideFilters);
+    notifyListeners();
+
+    try {
+      final current = await _storage.loadSettings();
+      await _storage.saveSettings(
+        current.copyWith(voiceGuideFilters: _voiceGuideFilters),
+      );
+    } catch (_) {}
   }
 
   Future<void> forceReconnectNow() async {
@@ -581,6 +627,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(
         _announcer.announce(
           '通信が切れました。自動で再接続を待機します。',
+          category: VoiceAnnouncementCategory.selfConnectionLost,
           categoryKey: 'signal_lost',
           cooldown: const Duration(seconds: 15),
         ),
@@ -632,6 +679,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
         unawaited(
           _announcer.announce(
             '圏外になりました。電波が戻り次第、自動で再接続します。',
+            category: VoiceAnnouncementCategory.selfConnectionLost,
             categoryKey: 'offline_waiting',
             cooldown: const Duration(seconds: 20),
           ),
@@ -813,6 +861,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(
         _announcer.announce(
           '回線が復帰し、通話に再接続しました',
+          category: VoiceAnnouncementCategory.selfReconnected,
           categoryKey: 'reconnected',
           cooldown: const Duration(seconds: 5),
         ),
@@ -821,6 +870,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(
         _announcer.announce(
           'ルーム $_roomCode に参加しました',
+          category: VoiceAnnouncementCategory.roomSelfJoin,
           categoryKey: 'joined_initial',
           cooldown: const Duration(seconds: 3),
         ),
@@ -854,6 +904,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(
         _announcer.announce(
           '${info.displayName}さんが再接続しました',
+          category: VoiceAnnouncementCategory.peerRejoin,
           categoryKey: 'peer_rejoin_$remoteId',
           cooldown: const Duration(seconds: 8),
         ),
@@ -862,6 +913,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(
         _announcer.announce(
           '${info.displayName}さんが参加しました',
+          category: VoiceAnnouncementCategory.peerJoin,
           categoryKey: 'peer_join_$remoteId',
           cooldown: const Duration(seconds: 5),
         ),
@@ -886,6 +938,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(
       _announcer.announce(
         text,
+        category: VoiceAnnouncementCategory.peerLeave,
         categoryKey: 'peer_left_$remoteId',
         cooldown: const Duration(seconds: 8),
       ),

@@ -360,5 +360,117 @@ void main() {
       expect(secondArgs['roomCode'], equals('LOCK1'));
       expect(secondArgs['statusText'], contains('マイクON'));
     });
+
+    test('SettingsStorage & VoiceAnnouncer respect per-category voice guide filters',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = SettingsStorage();
+      final filters = defaultVoiceGuideFilters()
+        ..[VoiceAnnouncementCategory.peerJoin] = false
+        ..[VoiceAnnouncementCategory.selfReconnected] = false;
+
+      await storage.saveSettings(
+        AppSettings(
+          displayName: 'タロウ',
+          roomCode: 'MT10',
+          voiceGuideFilters: filters,
+        ),
+      );
+      final loaded = await storage.loadSettings();
+      expect(loaded.isVoiceCategoryEnabled(VoiceAnnouncementCategory.peerJoin), isFalse);
+      expect(
+        loaded.isVoiceCategoryEnabled(VoiceAnnouncementCategory.selfReconnected),
+        isFalse,
+      );
+      expect(
+        loaded.isVoiceCategoryEnabled(VoiceAnnouncementCategory.selfConnectionLost),
+        isTrue,
+      );
+
+      final spoken = <String>[];
+      final announcer = VoiceAnnouncer()
+        ..enabled = true
+        ..applyFilters(loaded.resolvedVoiceGuideFilters())
+        ..testSpeakHandler = (msg) async {
+          spoken.add(msg);
+        };
+
+      await announcer.announce(
+        'ジロウさんが参加しました',
+        category: VoiceAnnouncementCategory.peerJoin,
+        categoryKey: 'peer_join_1',
+      );
+      await announcer.announce(
+        '回線が復帰し、通話に再接続しました',
+        category: VoiceAnnouncementCategory.selfReconnected,
+        categoryKey: 'reconnected',
+      );
+      await announcer.announce(
+        '圏外になりました',
+        category: VoiceAnnouncementCategory.selfConnectionLost,
+        categoryKey: 'offline_waiting',
+      );
+
+      expect(spoken, equals(['圏外になりました']));
+    });
+
+    testWidgets('CallScreen voice guide customization sheet updates active filters',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = SettingsStorage();
+      final announcer = VoiceAnnouncer()..enabled = false;
+      final controller = WebRtcCallController(
+        storage: storage,
+        audioService: IntercomAudioService(),
+        announcer: announcer,
+      );
+      addTearDown(controller.dispose);
+
+      expect(
+        controller.enabledVoiceFilterCount,
+        equals(VoiceAnnouncementCategory.values.length),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(useMaterial3: true),
+          home: CallScreen(controller: controller),
+        ),
+      );
+
+      await tester.tap(find.textContaining('音声設定'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('音声ガイドのカスタマイズ'), findsOneWidget);
+      expect(find.text('他メンバーの入室'), findsOneWidget);
+      expect(find.text('自分の再接続'), findsOneWidget);
+
+      await tester.tap(find.text('他メンバーの入室'));
+      await tester.pumpAndSettle();
+      expect(
+        controller.isVoiceCategoryEnabled(VoiceAnnouncementCategory.peerJoin),
+        isFalse,
+      );
+
+      await tester.tap(find.text('重要のみ（圏外・退出）'));
+      await tester.pumpAndSettle();
+      expect(controller.enabledVoiceFilterCount, equals(2));
+      expect(
+        controller.isVoiceCategoryEnabled(
+          VoiceAnnouncementCategory.selfConnectionLost,
+        ),
+        isTrue,
+      );
+      expect(
+        controller.isVoiceCategoryEnabled(VoiceAnnouncementCategory.peerLeave),
+        isTrue,
+      );
+      expect(
+        controller.isVoiceCategoryEnabled(
+          VoiceAnnouncementCategory.selfReconnected,
+        ),
+        isFalse,
+      );
+    });
   });
 }

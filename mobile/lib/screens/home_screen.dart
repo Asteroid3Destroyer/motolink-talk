@@ -7,6 +7,7 @@ import '../services/reconnection_policy.dart';
 import '../services/settings_storage.dart';
 import '../services/webrtc_call_controller.dart';
 import '../widgets/qr_invite_sheet.dart';
+import '../widgets/voice_guide_filter_sheet.dart';
 import 'call_screen.dart';
 import 'qr_scan_screen.dart';
 
@@ -32,6 +33,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final _serverCtrl = TextEditingController();
 
   bool _ttsEnabled = true;
+  Map<VoiceAnnouncementCategory, bool> _voiceGuideFilters =
+      defaultVoiceGuideFilters();
   bool _autoRejoinOnLaunch = true;
   TalkMode _talkMode = TalkMode.alwaysOn;
   bool _useSpeaker = false;
@@ -54,6 +57,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _roomCtrl.text = settings.roomCode;
       _serverCtrl.text = settings.serverUrl;
       _ttsEnabled = settings.ttsEnabled;
+      _voiceGuideFilters = settings.resolvedVoiceGuideFilters();
       _autoRejoinOnLaunch = settings.autoRejoinOnLaunch;
       _talkMode = settings.talkMode;
       _useSpeaker = settings.useSpeaker;
@@ -184,6 +188,7 @@ class _HomeScreenState extends State<HomeScreen> {
       autoRejoinOnLaunch: _autoRejoinOnLaunch,
       talkMode: _talkMode,
       useSpeaker: _useSpeaker,
+      voiceGuideFilters: _voiceGuideFilters,
     );
     await widget.storage.saveSettings(newSettings);
 
@@ -194,6 +199,7 @@ class _HomeScreenState extends State<HomeScreen> {
       talkMode: _talkMode,
       useSpeaker: _useSpeaker,
       ttsEnabled: _ttsEnabled,
+      voiceGuideFilters: _voiceGuideFilters,
       isAutoResumeOnLaunch: isAutoResume,
     );
 
@@ -211,6 +217,31 @@ class _HomeScreenState extends State<HomeScreen> {
       MaterialPageRoute<void>(
         builder: (_) => CallScreen(controller: widget.controller),
       ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _ttsEnabled = widget.controller.ttsEnabled;
+      _voiceGuideFilters = Map<VoiceAnnouncementCategory, bool>.from(
+        widget.controller.voiceGuideFilters,
+      );
+    });
+  }
+
+  Future<void> _openVoiceGuideFilters() async {
+    await showVoiceGuideFilterSheet(
+      context,
+      initialFilters: _voiceGuideFilters,
+      masterTtsEnabled: _ttsEnabled,
+      onChanged: (next) async {
+        if (!mounted) return;
+        setState(() {
+          _voiceGuideFilters = next;
+        });
+        final current = await widget.storage.loadSettings();
+        await widget.storage.saveSettings(
+          current.copyWith(voiceGuideFilters: next),
+        );
+      },
     );
   }
 
@@ -371,6 +402,77 @@ class _HomeScreenState extends State<HomeScreen> {
                     subtitle: const Text('「再接続しました」「圏外です」等をインカムへ読み上げ'),
                     value: _ttsEnabled,
                     onChanged: (v) => setState(() => _ttsEnabled = v),
+                  ),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: _openVoiceGuideFilters,
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0D1117),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFF30363D)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.tune_rounded,
+                            size: 20,
+                            color: Color(0xFFFF9800),
+                          ),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '音声ガイド項目のカスタマイズ',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  '入室・再接続・圏外など必要なものだけON/OFF',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF9EA7B3),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFF9800)
+                                  .withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '${VoiceAnnouncementCategory.values.where((c) => _voiceGuideFilters[c] ?? true).length}/${VoiceAnnouncementCategory.values.length} ON',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFFF9800),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.chevron_right_rounded,
+                            color: Color(0xFF9EA7B3),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,

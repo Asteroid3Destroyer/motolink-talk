@@ -1,15 +1,34 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import '../models/call_models.dart';
 
 class VoiceAnnouncer {
   static const double defaultVolume = 0.45;
 
   final FlutterTts _tts = FlutterTts();
   final Map<String, DateTime> _lastSpokenByKey = {};
+  final Map<VoiceAnnouncementCategory, bool> _categoryFilters =
+      defaultVoiceGuideFilters();
   bool _initialized = false;
   bool enabled = true;
   Future<void> _speakQueue = Future.value();
+
+  @visibleForTesting
+  Future<void> Function(String message)? testSpeakHandler;
+
+  void applyFilters(Map<VoiceAnnouncementCategory, bool> filters) {
+    for (final category in VoiceAnnouncementCategory.values) {
+      _categoryFilters[category] = filters[category] ?? true;
+    }
+  }
+
+  void setCategoryEnabled(VoiceAnnouncementCategory category, bool isEnabled) {
+    _categoryFilters[category] = isEnabled;
+  }
+
+  bool isCategoryEnabled(VoiceAnnouncementCategory category) =>
+      _categoryFilters[category] ?? true;
 
   Future<void> init() async {
     if (_initialized) return;
@@ -41,14 +60,16 @@ class VoiceAnnouncer {
   }
 
   /// Speaks [message] in Japanese to the rider's intercom, suppressing repeats
-  /// for the same [categoryKey] within [cooldown] and serializing utterances
-  /// at a fixed volume so announcements never spike unexpectedly.
+  /// for the same [categoryKey] within [cooldown], respecting per-category
+  /// user filters, and serializing utterances at a fixed volume.
   Future<void> announce(
     String message, {
+    VoiceAnnouncementCategory? category,
     String? categoryKey,
     Duration cooldown = const Duration(seconds: 6),
   }) async {
     if (!enabled) return;
+    if (category != null && !isCategoryEnabled(category)) return;
     if (categoryKey != null) {
       final now = DateTime.now();
       final last = _lastSpokenByKey[categoryKey];
@@ -60,7 +81,12 @@ class VoiceAnnouncer {
 
     _speakQueue = _speakQueue.then((_) async {
       if (!enabled) return;
+      if (category != null && !isCategoryEnabled(category)) return;
       try {
+        if (testSpeakHandler != null) {
+          await testSpeakHandler!(message);
+          return;
+        }
         await init();
         await _tts.setVolume(defaultVolume);
         await _tts.speak(message).timeout(const Duration(seconds: 5));

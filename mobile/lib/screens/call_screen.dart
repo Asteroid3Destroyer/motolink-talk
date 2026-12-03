@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../models/call_models.dart';
 import '../services/webrtc_call_controller.dart';
 import '../widgets/qr_invite_sheet.dart';
+import '../widgets/voice_guide_filter_sheet.dart';
 
 class CallScreen extends StatelessWidget {
   final WebRtcCallController controller;
@@ -210,6 +211,55 @@ class CallScreen extends StatelessWidget {
                                   icon: Icons.sync_rounded,
                                   label: '自動復帰 ${controller.reconnectCount}回',
                                 ),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  showVoiceGuideFilterSheet(
+                                    context,
+                                    initialFilters: controller.voiceGuideFilters,
+                                    masterTtsEnabled: controller.ttsEnabled,
+                                    onChanged: (next) {
+                                      controller.setAllVoiceGuideCategories(
+                                        next,
+                                      );
+                                    },
+                                  );
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black26,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: const Color(0xFFFF9800)
+                                          .withValues(alpha: 0.55),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.tune_rounded,
+                                        size: 13,
+                                        color: Color(0xFFFF9800),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '音声設定 ${controller.enabledVoiceFilterCount}/${VoiceAnnouncementCategory.values.length}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFFFFCC80),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                           if (controller.phase == ConnectionPhase.reconnecting ||
