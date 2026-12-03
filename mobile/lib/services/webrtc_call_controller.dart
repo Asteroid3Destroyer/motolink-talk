@@ -88,6 +88,36 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
   }) {
     _signaling.onMessage = _handleSignalingMessage;
     _signaling.onDisconnected = _handleSignalingDisconnected;
+    _audioService.onRemoteMuteToggle = () {
+      if (_isCallActive) {
+        unawaited(toggleMute());
+      }
+    };
+  }
+
+  Future<void> _syncCallStatusNotification() async {
+    if (!_isCallActive) return;
+    final micLabel = isTransmitting ? 'マイクON' : 'ミュート中';
+    final count = _peers.length + 1;
+    final String text;
+    switch (_phase) {
+      case ConnectionPhase.connected:
+        text = '通話中（$count人）・$micLabel';
+        break;
+      case ConnectionPhase.reconnecting:
+        text = '自動再接続中...';
+        break;
+      case ConnectionPhase.offlineWaiting:
+        text = '圏外待機中（自動復帰ON）';
+        break;
+      case ConnectionPhase.connecting:
+        text = '接続準備中...';
+        break;
+      case ConnectionPhase.idle:
+        text = '待機中';
+        break;
+    }
+    await _audioService.updateCallStatus(text, roomCode: _roomCode);
   }
 
   ConnectionPhase get phase => _phase;
@@ -141,6 +171,18 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
       info: info.copyWith(volume: vol),
       polite: false,
     );
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  void setCallStateForTest({
+    required bool isCallActive,
+    String? roomCode,
+    ConnectionPhase? phase,
+  }) {
+    _isCallActive = isCallActive;
+    if (roomCode != null) _roomCode = roomCode;
+    if (phase != null) _phase = phase;
     notifyListeners();
   }
 
@@ -304,6 +346,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     _applyMicTrackState();
     _sendPeerState();
     notifyListeners();
+    unawaited(_syncCallStatusNotification());
 
     final current = await _storage.loadSettings();
     await _storage.saveSettings(current.copyWith(talkMode: mode));
@@ -325,6 +368,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     _applyMicTrackState();
     _sendPeerState();
     notifyListeners();
+    unawaited(_syncCallStatusNotification());
   }
 
   Future<void> toggleMute() async {
@@ -336,6 +380,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     _applyMicTrackState();
     _sendPeerState();
     notifyListeners();
+    unawaited(_syncCallStatusNotification());
 
     unawaited(
       _announcer.announce(
@@ -530,7 +575,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     _phase = ConnectionPhase.reconnecting;
     _lastError = '通信が不安定です。自動再接続しています...';
     notifyListeners();
-    _audioService.updateCallStatus('再接続中...（自動復帰待機）');
+    unawaited(_syncCallStatusNotification());
 
     if (_hasCompletedInitialJoin) {
       unawaited(
@@ -583,7 +628,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
         }
         _lastError = '圏外です。電波が戻り次第、自動で再接続します。';
         notifyListeners();
-        _audioService.updateCallStatus('圏外待機中（自動再接続します）');
+        unawaited(_syncCallStatusNotification());
         unawaited(
           _announcer.announce(
             '圏外になりました。電波が戻り次第、自動で再接続します。',
@@ -761,7 +806,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
       await _disposePeer(staleId);
     }
 
-    await _audioService.updateCallStatus('接続中（${_peers.length + 1}人）');
+    await _syncCallStatusNotification();
     notifyListeners();
 
     if (wasReconnect) {
@@ -802,7 +847,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     await _disposePeer(remoteId);
     await _createPeerSession(info, shouldOfferIfImpolite: true);
 
-    await _audioService.updateCallStatus('接続中（${_peers.length + 1}人）');
+    await _syncCallStatusNotification();
     notifyListeners();
 
     if (reconnected) {
@@ -832,7 +877,7 @@ class WebRtcCallController extends ChangeNotifier with WidgetsBindingObserver {
     final reason = msg['reason'] as String? ?? 'disconnected';
 
     await _disposePeer(remoteId);
-    await _audioService.updateCallStatus('接続中（${_peers.length + 1}人）');
+    await _syncCallStatusNotification();
     notifyListeners();
 
     final text = reason == 'left'

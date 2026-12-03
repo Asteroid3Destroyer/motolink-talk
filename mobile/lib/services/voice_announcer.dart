@@ -17,14 +17,13 @@ class VoiceAnnouncer {
     try {
       if (!kIsWeb && Platform.isIOS) {
         // Keep shared AVAudioSession active in playAndRecord/voiceChat using
-        // Bluetooth HFP + mixWithOthers (avoid A2DP route gain jumps mid-call).
+        // Bluetooth HFP without mixWithOthers so Lock Screen Now Playing stays active.
         await _tts.setSharedInstance(true);
         await _tts.autoStopSharedSession(false);
         await _tts.setIosAudioCategory(
           IosTextToSpeechAudioCategory.playAndRecord,
           [
             IosTextToSpeechAudioCategoryOptions.allowBluetooth,
-            IosTextToSpeechAudioCategoryOptions.mixWithOthers,
           ],
           IosTextToSpeechAudioMode.voiceChat,
         );

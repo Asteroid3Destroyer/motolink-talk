@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:motolink_talk/main.dart';
 import 'package:motolink_talk/models/call_models.dart';
 import 'package:motolink_talk/screens/call_screen.dart';
@@ -300,6 +301,64 @@ void main() {
       expect(await client.verifyAlive(timeout: const Duration(seconds: 1)), isTrue);
       expect(disconnectEvents, greaterThanOrEqualTo(2));
       expect(joinedEvents, greaterThanOrEqualTo(5));
+    });
+
+    test('IntercomAudioService remote mute toggle and Lock Screen status sync work end-to-end',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const channel = MethodChannel('jp.motolink.motolink_talk/audio_service');
+      final recordedCalls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        recordedCalls.add(call);
+        return true;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+
+      SharedPreferences.setMockInitialValues({});
+      final audioService = IntercomAudioService();
+      final controller = WebRtcCallController(
+        storage: SettingsStorage(),
+        audioService: audioService,
+        announcer: VoiceAnnouncer()..enabled = false,
+      );
+      addTearDown(controller.dispose);
+
+      expect(audioService.onRemoteMuteToggle, isNotNull);
+      expect(controller.isMuted, isFalse);
+
+      // Should ignore Lock Screen toggle when no call is active.
+      audioService.onRemoteMuteToggle!.call();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.isMuted, isFalse);
+
+      // Activate call state and trigger Lock Screen remote mute toggle twice.
+      controller.setCallStateForTest(
+        isCallActive: true,
+        roomCode: 'LOCK1',
+        phase: ConnectionPhase.connected,
+      );
+
+      audioService.onRemoteMuteToggle!.call();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.isMuted, isTrue);
+
+      audioService.onRemoteMuteToggle!.call();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.isMuted, isFalse);
+
+      final statusUpdates =
+          recordedCalls.where((c) => c.method == 'updateCallStatus').toList();
+      expect(statusUpdates.length, greaterThanOrEqualTo(2));
+      final firstArgs = Map<Object?, Object?>.from(statusUpdates[0].arguments as Map);
+      final secondArgs = Map<Object?, Object?>.from(statusUpdates[1].arguments as Map);
+      expect(firstArgs['roomCode'], equals('LOCK1'));
+      expect(firstArgs['statusText'], contains('ミュート中'));
+      expect(secondArgs['roomCode'], equals('LOCK1'));
+      expect(secondArgs['statusText'], contains('マイクON'));
     });
   });
 }

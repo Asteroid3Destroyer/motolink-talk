@@ -6,6 +6,18 @@ import 'package:permission_handler/permission_handler.dart';
 
 class IntercomAudioService {
   static const _channel = MethodChannel('jp.motolink.motolink_talk/audio_service');
+  bool _handlerRegistered = false;
+  VoidCallback? onRemoteMuteToggle;
+
+  void _ensureMethodHandler() {
+    if (_handlerRegistered) return;
+    _handlerRegistered = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onRemoteMuteToggle') {
+        onRemoteMuteToggle?.call();
+      }
+    });
+  }
 
   Future<bool> ensurePermissions() async {
     if (kIsWeb) return true;
@@ -31,6 +43,7 @@ class IntercomAudioService {
   }) async {
     if (kIsWeb) return;
     try {
+      _ensureMethodHandler();
       if (Platform.isIOS) {
         await Helper.setAppleAudioConfiguration(
           AppleAudioConfiguration(
@@ -38,7 +51,6 @@ class IntercomAudioService {
             appleAudioCategoryOptions: {
               AppleAudioCategoryOption.allowBluetooth,
               AppleAudioCategoryOption.allowBluetoothA2DP,
-              AppleAudioCategoryOption.mixWithOthers,
             },
             appleAudioMode: AppleAudioMode.voiceChat,
           ),
@@ -56,11 +68,12 @@ class IntercomAudioService {
     }
   }
 
-  Future<void> updateCallStatus(String statusText) async {
+  Future<void> updateCallStatus(String statusText, {String? roomCode}) async {
     if (kIsWeb) return;
     try {
       await _channel.invokeMethod('updateCallStatus', {
         'statusText': statusText,
+        'roomCode': ?roomCode,
       });
     } catch (_) {}
   }
