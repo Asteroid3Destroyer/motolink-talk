@@ -15,13 +15,22 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL = "jp.motolink.motolink_talk/audio_service"
     }
 
+    private var methodChannel: MethodChannel? = null
+
     private val audioManager: AudioManager
         get() = getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+        methodChannel = channel
+
+        TouringCallService.onMuteToggleRequested = {
+            channel.invokeMethod("onRemoteMuteToggle", null)
+        }
+
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "startCallService" -> {
                     val roomCode = call.argument<String>("roomCode") ?: ""
@@ -39,18 +48,30 @@ class MainActivity : FlutterActivity() {
                 }
                 "updateCallStatus" -> {
                     val statusText = call.argument<String>("statusText") ?: ""
+                    val roomCode = call.argument<String>("roomCode") ?: ""
                     val intent = Intent(this, TouringCallService::class.java).apply {
                         action = TouringCallService.ACTION_UPDATE
                         putExtra(TouringCallService.EXTRA_STATUS, statusText)
+                        if (roomCode.isNotEmpty()) {
+                            putExtra(TouringCallService.EXTRA_ROOM_CODE, roomCode)
+                        }
                     }
-                    startService(intent)
+                    try {
+                        startService(intent)
+                    } catch (_: Exception) {
+                        // Ignore if service was already stopped while app is backgrounded
+                    }
                     result.success(true)
                 }
                 "stopCallService" -> {
                     val intent = Intent(this, TouringCallService::class.java).apply {
                         action = TouringCallService.ACTION_STOP
                     }
-                    startService(intent)
+                    try {
+                        startService(intent)
+                    } catch (_: Exception) {
+                        stopService(Intent(this, TouringCallService::class.java))
+                    }
                     resetAudioRoute()
                     result.success(true)
                 }
@@ -65,6 +86,13 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        TouringCallService.onMuteToggleRequested = null
+        methodChannel?.setMethodCallHandler(null)
+        methodChannel = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun isBluetoothAudioConnected(): Boolean {
